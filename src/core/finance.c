@@ -44,11 +44,16 @@ void card_status(const AppState *s, const Card *card, Day today, CardStatus *out
     g_array_sort(by, cmp_ym_total);
     out->invoices = g_array_new(FALSE, FALSE, sizeof(Invoice));
     Cents left = paid;
+    /* estorno maior que as compras da fatura: o crédito que sobra passa para a fatura seguinte, como no banco
+     * (Android 1.14) */
+    Cents carry = 0;
     for (guint j = 0; j < by->len; j++) {
         YmTotal *yt = &g_array_index(by, YmTotal, j);
-        Cents pay = MIN(left, yt->total);
+        Cents total = MAX(0, yt->total + carry);
+        carry = MIN(0, yt->total + carry);
+        Cents pay = MIN(left, total);
         left -= pay;
-        Invoice inv = {yt->ym, yt->total, pay, invoice_close(card, yt->ym), invoice_due(card, yt->ym), FALSE};
+        Invoice inv = {yt->ym, total, pay, invoice_close(card, yt->ym), invoice_due(card, yt->ym), FALSE};
         inv.closed = today > inv.close;
         g_array_append_val(out->invoices, inv);
     }

@@ -82,6 +82,12 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
     if (edit_id) {
         Tx *t = app_tx(s, edit_id);
         if (!t) return fail(err, REVISE, "Lançamento não encontrado.");
+        /* transferência, reserva para meta e estorno vêm do app Android ou do web: o editor daqui ainda não sabe
+         * mexer neles sem desfazer o par ou o crédito na fatura */
+        if (tx_is_transfer(t) || tx_is_goal(t) || tx_is_refund(t))
+            return fail(err, "Ainda não dá para editar aqui",
+                        "Transferências, reservas para metas e estornos ainda não são editados no Linux. "
+                        "Exclua e lance de novo, ou edite no Finan+ Android ou web.");
         if (!money_room(s, t->value, value, err)) return FALSE;
         g_autofree char *acc = g_strdup(account_id), *cat = g_strdup(category), *cid = g_strdup(card_id);
         tx_set_str(&t->desc, desc);
@@ -165,10 +171,13 @@ void ops_delete_tx(AppState *s, const char *id, gboolean with_later) {
     Tx *t = app_tx(s, id);
     if (!t) return;
     g_autofree char *group = g_strdup(t->group_id);
+    /* transferência: os dois lados saem juntos, senão o dinheiro some de uma conta sem chegar na outra */
+    g_autofree char *transfer = g_strdup(t->transfer_id);
     Day date = t->date;
     for (guint i = s->txs->len; i-- > 0;) {
         Tx *o = s->txs->pdata[i];
-        gboolean kill = o == t || (with_later && group[0] && strcmp(o->group_id, group) == 0 && o->date >= date);
+        gboolean kill = o == t || (transfer[0] && strcmp(o->transfer_id, transfer) == 0)
+            || (with_later && group[0] && strcmp(o->group_id, group) == 0 && o->date >= date);
         if (kill) g_ptr_array_remove_index(s->txs, i);
     }
 }
@@ -223,9 +232,40 @@ gboolean ops_save_goal(AppState *s, const char *id, const char *name, const char
     return TRUE;
 }
 
-void ops_delete_goal(AppState *s, const char *id) {
+/* Quanto desta meta saiu das contas pelo Finan+ e ainda não voltou (Android Ops.goalFromAccounts). */
+Cents ops_goal_from_accounts(const AppState *s, const char *id) {
     Goal *g = app_goal(s, id);
-    if (g) g_ptr_array_remove(s->goals, g);
+    if (!g) return 0;
+    Cents net = 0;
+    for (guint i = 0; i < s->txs->len; i++) {
+        Tx *t = s->txs->pdata[i];
+        if (strcmp(t->goal_id, id) == 0) net += t->kind == KIND_EXPENSE ? t->value : -t->value;
+    }
+    return CLAMP(net, 0, g->saved);
+}
+
+/* Exclui a meta. O que saiu das contas para ela volta para a conta do último depósito ("Meta excluída › nome"),
+ * como no Android; os lançamentos antigos ficam no histórico. */
+void ops_delete_goal(AppState *s, const char *id, Day today) {
+    Goal *g = app_goal(s, id);
+    if (!g) return;
+    Cents back = ops_goal_from_accounts(s, id);
+    if (back > 0) {
+        const char *acc = NULL;
+        Day last = DAY_NONE;
+        for (guint i = 0; i < s->txs->len; i++) {
+            Tx *t = s->txs->pdata[i];
+            if (strcmp(t->goal_id, id) == 0 && t->kind == KIND_EXPENSE && (last == DAY_NONE || t->date > last)) { last = t->date; acc = t->account_id; }
+        }
+        if (!acc || !app_account(s, acc)) acc = ((Account *)s->accounts->pdata[0])->id;
+        g_autofree char *nid = ids_new();
+        g_autofree char *full = g_strdup_printf("Meta excluída › %s", g->name);
+        g_autofree char *desc = str_clean(full, 200);
+        Tx *t = tx_new(nid, KIND_INCOME, back, today, desc, GOAL_CAT, TRUE, acc, "");
+        tx_set_str(&t->goal_id, id);
+        g_ptr_array_add(s->txs, t);
+    }
+    g_ptr_array_remove(s->goals, g);
 }
 
 /* ------------------------------------------------------------------ contas */

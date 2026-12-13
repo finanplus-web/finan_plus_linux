@@ -97,10 +97,26 @@ typedef struct {
     int parcel_total;
     /* data prevista preservada quando um lançamento pendente é realizado em outro dia (DAY_NONE = não há) */
     Day scheduled_date;
+    /* reserva para meta (Android 1.7): dinheiro que saiu da conta para a meta (despesa) ou voltou dela (receita).
+     * Mexe no saldo da conta, mas não é gasto nem ganho. */
+    char *goal_id;
+    /* transferência entre contas (Android 1.13): os dois lados têm o mesmo id. Mexe no saldo de cada conta,
+     * mas não é gasto nem ganho. */
+    char *transfer_id;
+    /* anotação livre (Finan+ web 1.7), fora de qualquer cálculo; até NOTE_MAX caracteres */
+    char *note;
 } Tx;
 
-#define tx_is_flow(t) ((t)->card_payment[0] == '\0')
+/* pagamento de fatura (debita a conta, não é despesa nova) */
+#define tx_is_payment(t) ((t)->card_payment[0] != '\0')
+#define tx_is_goal(t) ((t)->goal_id[0] != '\0')
+#define tx_is_transfer(t) ((t)->transfer_id[0] != '\0')
+/* receita ou despesa de verdade: ficam de fora pagamento de fatura, reserva para meta e transferência */
+#define tx_is_flow(t) (!tx_is_payment(t) && !tx_is_goal(t) && !tx_is_transfer(t))
 #define tx_is_card(t) ((t)->card_id[0] != '\0')
+/* estorno no cartão (Android 1.14): crédito na fatura, uma despesa do cartão com valor negativo */
+#define tx_is_refund(t) (tx_is_card(t) && (t)->kind == KIND_EXPENSE && (t)->value < 0)
+#define NOTE_MAX 1000
 
 typedef struct { char *id; char *name; Cents initial; } Account;
 typedef struct { char *id; char *name; Cents limit; int close; int due; } Card;
@@ -134,10 +150,17 @@ typedef struct {
     /* minutos sem usar até bloquear; 0 = desativado */
     int auto_lock;
     ThemeId theme;
+    /* Despesas compartilhadas (Android 1.8), guardadas como o JSON do backup ("[...]" ou "") para irem e
+     * voltarem sem perda enquanto o Linux não tem a tela delas. */
+    char *shared_json;
+    /* recursos ocultos (Android 1.16, RECURSOS.md): só esconde da tela, não apaga nada (char*) */
+    GPtrArray *hidden_features;
 } AppState;
 
 #define MAIN_ACCOUNT "main"
 #define CARD_PAYMENT_CAT "Pagamento de fatura"
+#define GOAL_CAT "Metas"
+#define TRANSFER_CAT "Transferência"
 extern const int AUTOLOCK_OPTIONS[5];
 extern const char *const DEFAULT_EXPENSE[7];
 extern const char *const DEFAULT_INCOME[4];
@@ -186,6 +209,7 @@ const char *app_first_category(const AppState *s, Kind k);
 #define LIMIT_RECURRING 1000
 #define LIMIT_GOALS 1000
 #define LIMIT_CATEGORIES 500
+#define LIMIT_SHARED 1000
 /* quantidades de cada coleção (lançamentos, contas, cartões, recorrências, metas, categorias de despesa/receita) */
 typedef struct { guint txs, accounts, cards, recurring, goals, cats[2]; } AppCounts;
 AppCounts app_counts(const AppState *s);
