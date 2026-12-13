@@ -102,7 +102,8 @@ static GtkWidget *categories_card(void) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(da), GTK_ACCESSIBLE_PROPERTY_LABEL, desc->str, -1);
     g_string_free(desc, TRUE);
     /* janelas largas: rosca e legenda à esquerda, barras à direita */
-    gboolean side = APP->layout >= LAYOUT_WIDE;
+    /* só nas janelas bem largas: lado a lado, o cartão pede uns 740 px e apertava a página inteira */
+    gboolean side = APP->layout >= LAYOUT_XWIDE;
     GtkWidget *bars = w_vbox(2);
     if (side) {
         gtk_widget_set_hexpand(legend, FALSE);
@@ -559,9 +560,11 @@ void page_reports_refresh(void) {
     /* à esquerda (mais larga): categorias e a evolução; à direita: fluxo do dinheiro, simulador e saldo acumulado */
     GtkWidget *g = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(g), 18);
-    gtk_grid_set_column_homogeneous(GTK_GRID(g), TRUE);
+    /* colunas do tamanho do que têm dentro (iguais, a mais larga ditava a largura de todas) */
+    gtk_grid_set_column_homogeneous(GTK_GRID(g), FALSE);
     int cols = l == LAYOUT_XWIDE ? 3 : 2;
     GtkWidget *main_col = w_vbox(18), *side = w_vbox(18);
+    gtk_widget_set_hexpand(main_col, TRUE);
     gtk_widget_set_valign(main_col, GTK_ALIGN_START);
     gtk_widget_set_valign(side, GTK_ALIGN_START);
     w_add(main_col, cat);

@@ -2,6 +2,11 @@
 
 ## Não lançado
 
+### Telas que cabem na janela e barra lateral recolhível
+
+- **Corrigido: em telas de 1366 px a página passava da janela** e cortava os cartões da direita (no Início, em Ajustes e nas outras abas). O GTK dava a todas as páginas a largura da mais larga, e o Resumo pedia uns 1540 px (as categorias com rosca, legenda e barras lado a lado). Agora cada página mede só a si mesma, as categorias do Resumo só ficam lado a lado em janelas bem largas e os botões de Contas e cartões quebram de linha. As capturas automáticas do GitHub medem a largura de cada página numa tela de 1366 px e falham se alguma passar.
+- **Menu hambúrguer na barra lateral** (ou Ctrl+B): recolhe a barra até ficar só com os ícones (o nome de cada seção aparece na dica) e dá esse espaço para a página. A escolha fica salva neste computador. O menu principal, no canto direito, passou a usar o ícone de três pontos.
+
 ### Recursos do app
 
 - **Ajustes › Recursos do app** (como no Android 1.16): oculte o que você não usa, em três grupos. Em Planejamento, Metas, Limites por categoria e Recorrências. Em Cartões e contas, Cartões de crédito. Em Extras, Assistente, Calendário e o simulador "E se...?". Ocultar só tira da tela os pontos de entrada (cartões do Início e de Meu dinheiro, a página do Assistente, a chave Lista | Calendário, a forma de pagamento no cartão, "Repetir mensalmente"); nada é apagado e as contas do app continuam iguais. Ao ocultar um recurso com dados, um aviso diz o que continua valendo (por exemplo, faturas em aberto continuam no "Falta pagar"). A escolha vai no backup com os mesmos nomes do Android e do web.

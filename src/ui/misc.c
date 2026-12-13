@@ -76,6 +76,7 @@ static const char *SHORTCUTS_UI =
     "<child><object class='GtkShortcutsShortcut'><property name='title'>Nova receita</property><property name='accelerator'>&lt;Control&gt;&lt;Shift&gt;n</property></object></child>"
     "<child><object class='GtkShortcutsShortcut'><property name='title'>Nova meta</property><property name='accelerator'>&lt;Control&gt;m</property></object></child>"
     "<child><object class='GtkShortcutsShortcut'><property name='title'>Buscar lançamentos</property><property name='accelerator'>&lt;Control&gt;f</property></object></child>"
+    "<child><object class='GtkShortcutsShortcut'><property name='title'>Recolher ou mostrar a barra lateral</property><property name='accelerator'>&lt;Control&gt;b</property></object></child>"
     "<child><object class='GtkShortcutsShortcut'><property name='title'>Perguntar ao assistente</property><property name='accelerator'>&lt;Control&gt;k</property></object></child>"
     "</object></child>"
     "<child><object class='GtkShortcutsGroup'><property name='title'>Navegação</property>"

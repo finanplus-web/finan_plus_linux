@@ -40,6 +40,8 @@ static struct {
     GtkWidget *exp_btn, *inc_btn;
     GtkWidget *lock_btn;
     GtkWidget *nav_icons[PAGE_COUNT];
+    GtkWidget *nav_labels[PAGE_COUNT];
+    GtkWidget *brand_label, *sidebar_btn;
     guint timer;
 } W;
 
@@ -54,6 +56,7 @@ gboolean app_save(GError **error) {
 }
 
 static void refresh_sidebar(void);
+static void toggle_sidebar(void);
 
 void app_refresh_page(PageId p) {
     if (APP->page_refresh[p]) APP->page_refresh[p]();
@@ -99,6 +102,47 @@ static void update_nav_icons(void) {
         g_autofree char *n = icon_name(p == (int)APP->page ? PAGES[p].icon_on : PAGES[p].icon);
         gtk_image_set_from_icon_name(GTK_IMAGE(W.nav_icons[p]), n);
     }
+}
+
+/* ---- relatório de largura mínima (CI): uma página larga demais corta a janela inteira */
+
+static int min_width(GtkWidget *w) {
+    int m = 0, n = 0;
+    gtk_widget_measure(w, GTK_ORIENTATION_HORIZONTAL, -1, &m, &n, NULL, NULL);
+    return m;
+}
+
+static void width_path(GtkWidget *w, int depth) {
+    int m = min_width(w);
+    g_autofree char *cls = NULL;
+    g_auto(GStrv) cs = gtk_widget_get_css_classes(w);
+    cls = cs ? g_strjoinv(".", cs) : g_strdup("");
+    const char *text = GTK_IS_LABEL(w) ? gtk_label_get_text(GTK_LABEL(w)) : "";
+    g_print("%*s%s.%s min=%d %s%s%s\n", depth * 2, "", G_OBJECT_TYPE_NAME(w), cls, m, *text ? "«" : "", text, *text ? "»" : "");
+    if (depth > 40) return;
+    /* desce pelos filhos que mais pedem largura (os dois maiores) */
+    GtkWidget *best = NULL, *second = NULL;
+    int bm = -1, sm = -1;
+    for (GtkWidget *c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) {
+        if (!gtk_widget_get_visible(c)) continue;
+        int cm = min_width(c);
+        if (cm > bm) { second = best; sm = bm; best = c; bm = cm; }
+        else if (cm > sm) { second = c; sm = cm; }
+    }
+    if (best && bm >= 300) width_path(best, depth + 1);
+    if (second && sm >= 300 && depth < 14) width_path(second, depth + 1);
+}
+
+static gboolean width_report(gpointer u) {
+    (void)u;
+    for (int p = 0; p < PAGE_COUNT; p++) g_print("PAGINA %s min=%d\n", PAGES[p].title, min_width(APP->page_root[p]));
+    for (int p = 0; p < PAGE_COUNT; p++) {
+        if (min_width(APP->page_root[p]) < 700) continue;
+        g_print("== caminho da página %s\n", PAGES[p].title);
+        width_path(APP->page_root[p], 0);
+    }
+    fflush(stdout);
+    return G_SOURCE_REMOVE;
 }
 
 void app_show_page(PageId p) {
@@ -264,6 +308,7 @@ static void act(GSimpleAction *a, GVariant *p, gpointer u) {
     else if (!strcmp(n, "shortcuts")) show_shortcuts();
     else if (!strcmp(n, "about")) show_about();
     else if (!strcmp(n, "quit")) gtk_window_close(APP->window);
+    else if (!strcmp(n, "sidebar")) toggle_sidebar();
 }
 
 static void install_actions(GtkApplication *app) {
@@ -274,7 +319,7 @@ static void install_actions(GtkApplication *app) {
         {"search", {"<Control>f", NULL}}, {"ask", {"<Control>k", NULL}}, {"privacy", {"<Control>h", NULL}},
         {"lock", {"<Control>l", NULL}}, {"pdf", {"<Control>p", NULL}}, {"csv", {"<Control>e", NULL}},
         {"backup", {"<Control>s", NULL}}, {"restore", {"<Control>o", NULL}}, {"shortcuts", {"<Control>question", NULL}},
-        {"about", {NULL}}, {"quit", {"<Control>q", NULL}},
+        {"about", {NULL}}, {"quit", {"<Control>q", NULL}}, {"sidebar", {"<Control>b", NULL}},
     };
     for (guint i = 0; i < G_N_ELEMENTS(A); i++) {
         GSimpleAction *sa = g_simple_action_new(A[i].name, NULL);
@@ -391,6 +436,33 @@ static GtkWidget *problem_page(const char *message) {
 
 /* ------------------------------------------------------------------ construção da janela */
 
+/* barra lateral recolhida: só os ícones (com a dica de cada um), sem o nome e sem o saldo; a página ganha o espaço */
+static void apply_sidebar(void) {
+    gboolean c = APP->prefs->sidebar_compact;
+    for (int p = 0; p < PAGE_COUNT; p++) {
+        gtk_widget_set_visible(W.nav_labels[p], !c);
+        gtk_widget_set_halign(gtk_widget_get_parent(W.nav_labels[p]), c ? GTK_ALIGN_CENTER : GTK_ALIGN_FILL);
+    }
+    gtk_widget_set_visible(W.brand_label, !c);
+    gtk_widget_set_visible(W.sidebar_total, !c);
+    /* o logo também sai: na faixa estreita só cabe o botão */
+    gtk_widget_set_visible(gtk_widget_get_parent(W.brand_label), !c);
+    adw_navigation_split_view_set_min_sidebar_width(W.split, c ? 76 : 220);
+    adw_navigation_split_view_set_max_sidebar_width(W.split, c ? 76 : 260);
+    gtk_widget_set_tooltip_text(W.sidebar_btn, c ? "Mostrar a barra lateral (Ctrl+B)" : "Recolher a barra lateral (Ctrl+B)");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(W.sidebar_btn), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                   c ? "Mostrar a barra lateral" : "Recolher a barra lateral", -1);
+    if (c) gtk_widget_add_css_class(W.sidebar_list, "fin-rail");
+    else gtk_widget_remove_css_class(W.sidebar_list, "fin-rail");
+}
+
+static void toggle_sidebar(void) {
+    if (!W.sidebar_btn) return;
+    APP->prefs->sidebar_compact = !APP->prefs->sidebar_compact;
+    prefs_save(APP->prefs, NULL);
+    apply_sidebar();
+}
+
 static GtkWidget *build_sidebar(void) {
     GtkWidget *tv = adw_toolbar_view_new();
     GtkWidget *hb = adw_header_bar_new();
@@ -398,8 +470,14 @@ static GtkWidget *build_sidebar(void) {
     GtkWidget *logo = gtk_image_new_from_icon_name(APP_ID);
     gtk_image_set_pixel_size(GTK_IMAGE(logo), 22);
     w_add(brand, logo);
-    w_add(brand, w_label("Finan+", "heading"));
+    W.brand_label = w_label("Finan+", "heading");
+    w_add(brand, W.brand_label);
     adw_header_bar_set_title_widget(ADW_HEADER_BAR(hb), brand);
+    /* menu hambúrguer: recolhe a barra lateral até ficar só com os ícones (Ctrl+B) */
+    W.sidebar_btn = gtk_button_new_from_icon_name("fin-menu-symbolic");
+    gtk_widget_add_css_class(W.sidebar_btn, "flat");
+    g_signal_connect(W.sidebar_btn, "clicked", G_CALLBACK(toggle_sidebar), NULL);
+    adw_header_bar_pack_start(ADW_HEADER_BAR(hb), W.sidebar_btn);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(tv), hb);
 
     GtkWidget *box = w_vbox(0);
@@ -411,7 +489,8 @@ static GtkWidget *build_sidebar(void) {
         GtkWidget *row = w_hbox(12);
         W.nav_icons[p] = w_icon(PAGES[p].icon, 20);
         w_add(row, W.nav_icons[p]);
-        w_add(row, w_label(PAGES[p].title, NULL));
+        W.nav_labels[p] = w_label(PAGES[p].title, NULL);
+        w_add(row, W.nav_labels[p]);
         gtk_list_box_append(GTK_LIST_BOX(list), row);
         GtkWidget *r = gtk_widget_get_parent(row);
         g_autofree char *tip = g_strdup_printf("%s (%s)", PAGES[p].title, keys[p]);
@@ -447,7 +526,7 @@ static GtkWidget *build_menu_button(void) {
     g_menu_append_section(m, NULL, G_MENU_MODEL(s2));
     g_menu_append_section(m, NULL, G_MENU_MODEL(s3));
     GtkWidget *mb = gtk_menu_button_new();
-    gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(mb), "fin-menu-symbolic");
+    gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(mb), "fin-more-horiz-symbolic");
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(mb), G_MENU_MODEL(m));
     gtk_menu_button_set_primary(GTK_MENU_BUTTON(mb), TRUE);
     gtk_widget_set_tooltip_text(mb, "Menu principal (F10)");
@@ -484,6 +563,8 @@ static GtkWidget *build_content(void) {
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(tv), hb);
 
     W.content_stack = gtk_stack_new();
+    /* cada página mede só a si mesma: uma página larga não pode alargar (e cortar) as outras */
+    gtk_stack_set_hhomogeneous(GTK_STACK(W.content_stack), FALSE);
     gtk_stack_set_transition_type(GTK_STACK(W.content_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
     gtk_stack_set_transition_duration(GTK_STACK(W.content_stack), 120);
     GtkWidget *(*makers[PAGE_COUNT])(void) = {page_home_new, page_moves_new, page_money_new, page_reports_new, page_assist_new, page_settings_new};
@@ -517,6 +598,7 @@ static GtkWidget *build_window(GtkApplication *app) {
     adw_navigation_split_view_set_content(W.split, content);
     adw_navigation_split_view_set_min_sidebar_width(W.split, 220);
     adw_navigation_split_view_set_max_sidebar_width(W.split, 260);
+    apply_sidebar();
 
     /* janela estreita: a barra lateral vira uma página */
     AdwBreakpoint *bp = adw_breakpoint_new(adw_breakpoint_condition_parse("max-width: 720sp"));
@@ -632,4 +714,6 @@ void app_activate(GtkApplication *gapp) {
     gtk_window_present(GTK_WINDOW(win));
     W.timer = g_timeout_add_seconds(20, tick, NULL);
     if (!problem) notify_check(FALSE);
+    /* FINAN_PLUS_WIDTH_REPORT=1: mede a largura mínima de cada página e mostra o que a força (só para o CI) */
+    if (g_getenv("FINAN_PLUS_WIDTH_REPORT")) g_timeout_add_seconds(3, width_report, NULL);
 }

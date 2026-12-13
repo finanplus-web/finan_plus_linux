@@ -144,16 +144,21 @@ static GtkWidget *wallet(void) {
     GtkWidget *spacer = w_vbox(0);
     gtk_widget_set_vexpand(spacer, TRUE);
     w_add(c, spacer);
-    GtkWidget *row = w_hbox(8);
-    gtk_box_set_homogeneous(GTK_BOX(row), TRUE);
-    w_add(row, w_button("Adicionar conta", "add", "fin-pill", new_account, NULL, NULL));
+    /* os botões quebram de linha quando o cartão fica estreito (lado a lado, pediam ~500 px) */
+    GtkWidget *row = gtk_flow_box_new();
+    gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(row), GTK_SELECTION_NONE);
+    gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(row), TRUE);
+    gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(row), 8);
+    gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(row), 8);
+    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(row), 3);
+    gtk_flow_box_append(GTK_FLOW_BOX(row), w_button("Adicionar conta", "add", "fin-pill", new_account, NULL, NULL));
     /* transferência entre contas (Android 1.13): só faz sentido com duas contas ou mais */
     if (s->accounts->len >= 2) {
         GtkWidget *tr = w_button("Transferir", "swap-horiz", "fin-pill", new_transfer, NULL, NULL);
         gtk_widget_set_tooltip_text(tr, "Transferir entre contas, sem contar como receita nem despesa");
-        w_add(row, tr);
+        gtk_flow_box_append(GTK_FLOW_BOX(row), tr);
     }
-    if (cards) w_add(row, w_button("Adicionar cartão", "add", "fin-pill", new_card, NULL, NULL));
+    if (cards) gtk_flow_box_append(GTK_FLOW_BOX(row), w_button("Adicionar cartão", "add", "fin-pill", new_card, NULL, NULL));
     w_add(c, row);
     return c;
 }
