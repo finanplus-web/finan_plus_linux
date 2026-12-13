@@ -1403,6 +1403,8 @@ static void test_donation(void) {
     g_autofree char *d = donation_pix_code_for("chave", "João Ção", "São Paulo");
     g_assert_nonnull(strstr(d, "5908Joao Cao"));
     g_assert_nonnull(strstr(d, "6009Sao Paulo"));
+}
+
 /* ---- avisos sob medida (Android 1.17, NotifyRules) */
 static void test_notify_select(void) {
     g_autoptr(AppState) s = app_state_new();
