@@ -6,6 +6,8 @@
  * abrem e fecham com o botão + / −.
  */
 #include "pages.h"
+#include "core/features.h"
+#include "core/donation.h"
 #include "charts.h"
 #include "theme.h"
 #include "widgets.h"
@@ -67,6 +69,7 @@ typedef struct { const char *key, *icon, *color, *group; } SectionInfo;
 static const SectionInfo SECTIONS[] = {
     {"aparencia", "palette", "blue", "Personalização"},
     {"avisos", "notifications", "orange", "Personalização"},
+    {"recursos", "category", "purple", "Personalização"},
     {"assistente", "auto-awesome", "purple", "Planejamento e automação"},
     {"recorrencias", "repeat", "teal", "Planejamento e automação"},
     {"privacidade", "shield", "green", "Segurança e dados"},
@@ -316,6 +319,57 @@ static GtkWidget *notifications(void) {
     return card;
 }
 
+/* ---------------------------------------------------------------- recursos do app (Android 1.16, RECURSOS.md) */
+
+static gboolean idle_commit(gpointer u) { (void)u; app_commit(); return G_SOURCE_REMOVE; }
+
+static void on_feature(GObject *row, GParamSpec *ps, gpointer u) {
+    (void)ps; (void)u;
+    Feature f = (Feature)GPOINTER_TO_INT(g_object_get_data(row, "feature"));
+    gboolean on = adw_switch_row_get_active(ADW_SWITCH_ROW(row));
+    if (feature_visible(APP->state, f) == on) return;
+    feature_set(APP->state, f, on);
+    if (!on) {
+        g_autofree char *warn = feature_hide_warning(APP->state, f, APP->today);
+        g_autofree char *msg = g_strdup_printf("%s saiu da tela.%s%s Para voltar, ligue de novo aqui.", feature_info(f)->title,
+                                               warn ? " " : "", warn ? warn : "");
+        app_toast("%s", msg);
+    }
+    /* grava e redesenha depois do sinal atual (o redesenho destrói esta linha) */
+    g_idle_add(idle_commit, NULL);
+}
+
+static GtkWidget *features(void) {
+    const AppState *s = APP->state;
+    GtkWidget *content;
+    int hidden = 0, total = 0;
+    for (int f = 0; f < FEATURE_COUNT; f++) if (feature_info(f)->on_linux) { total++; if (!feature_visible(s, f)) hidden++; }
+    g_autofree char *sum = hidden ? g_strdup_printf("%d de %d recursos ocultos", hidden, total) : g_strdup("Todos os recursos aparecem");
+    GtkWidget *card = section_begin("recursos", "Recursos do app", sum, &content);
+    w_add(content, note("Oculte o que você não usa. Ocultar só tira da tela: nada é apagado e as contas do app continuam iguais. "
+                        "A escolha vai no backup e vale também no Android e no web."));
+    const char *group = NULL;
+    GtkWidget *list = NULL;
+    for (int f = 0; f < FEATURE_COUNT; f++) {
+        const FeatureInfo *fi = feature_info(f);
+        if (!fi->on_linux) continue;
+        if (!group || strcmp(group, fi->group) != 0) {
+            if (list) w_add(content, list);
+            GtkWidget *h = w_eyebrow(fi->group);
+            gtk_widget_set_margin_top(h, 6);
+            w_add(content, h);
+            list = boxed();
+            group = fi->group;
+        }
+        GtkWidget *r = row_switch(fi->title, fi->desc, feature_visible(s, f));
+        g_object_set_data(G_OBJECT(r), "feature", GINT_TO_POINTER(f));
+        g_signal_connect(r, "notify::active", G_CALLBACK(on_feature), NULL);
+        gtk_list_box_append(GTK_LIST_BOX(list), r);
+    }
+    if (list) w_add(content, list);
+    return card;
+}
+
 /* ---------------------------------------------------------------- assistente */
 
 static void set_a_cat(gboolean v) { APP->prefs->assist_category = v; save_prefs(); later_refresh(); }
@@ -402,6 +456,11 @@ static GtkWidget *recurring(void) {
     g_autofree char *sum = s->recurring->len ? g_strdup_printf("%u recorrência(s) cadastrada(s)", s->recurring->len)
                                              : g_strdup("Nenhuma recorrência cadastrada");
     GtkWidget *card = section_begin("recorrencias", "Recorrências", sum, &content);
+    if (!feature_visible(s, FEATURE_RECURRING)) {
+        /* oculto em Recursos do app: as recorrências continuam sendo lançadas, só a gestão sai da tela */
+        w_add(content, note("Recorrências estão ocultas em Recursos do app. As cadastradas continuam sendo lançadas todo mês."));
+        return card;
+    }
     GtkWidget *nb = w_pill("＋ Nova", new_rec, NULL, NULL);
     gtk_widget_set_halign(nb, GTK_ALIGN_END);
     w_add(content, nb);
@@ -492,6 +551,29 @@ static GtkWidget *license_block(const char *resource, const char *what) {
 
 static void about_dialog(gpointer u) { (void)u; show_about(); }
 
+/* Apoiar o Finan+ (DOACAO.md): só aqui em Sobre; sem lembrete, pop-up nem aviso no Início */
+static void copy_text(const char *text, const char *toast) {
+    gdk_clipboard_set_text(gdk_display_get_clipboard(gdk_display_get_default()), text);
+    app_toast("%s", toast);
+}
+static void copy_pix_code(gpointer u) { (void)u; g_autofree char *c = donation_pix_code(); copy_text(c, "Pix copia e cola copiado"); }
+static void copy_pix_key(gpointer u) { (void)u; copy_text(DONATION_PIX_KEY, "Chave Pix copiada"); }
+
+static GtkWidget *donation(void) {
+    GtkWidget *box = w_vbox(8);
+    gtk_widget_add_css_class(box, "fin-soft");
+    w_add(box, w_eyebrow("Apoiar o Finan+"));
+    w_add(box, w_label_wrap("O Finan+ é gratuito, sem anúncios e sem coleta de dados. Se quiser apoiar o desenvolvimento, "
+                            "doe por Pix, de qualquer valor. Doar é opcional e não libera nada: o app é o mesmo para todo mundo.", "fin-muted"));
+    w_add(box, w_label_wrap("Chave Pix (aleatória): " DONATION_PIX_KEY, "caption"));
+    GtkWidget *row = w_hbox(8);
+    w_add(row, w_pill("Copiar Pix copia e cola", copy_pix_code, NULL, NULL));
+    w_add(row, w_pill("Copiar chave Pix", copy_pix_key, NULL, NULL));
+    w_add(box, row);
+    w_add(box, w_label_wrap("O banco mostra o titular real da conta antes de você confirmar.", "fin-muted caption"));
+    return box;
+}
+
 static GtkWidget *about(void) {
     GtkWidget *content;
     g_autofree char *sum = g_strdup_printf("Conheça o Finan+ · versão %s", APP_VERSION);
@@ -516,6 +598,7 @@ static GtkWidget *about(void) {
     w_add(who, w_eyebrow("Idealizado e desenvolvido por"));
     w_add(who, w_label("Juscelino Be", "title-2"));
     w_add(content, who);
+    w_add(content, donation());
     w_add(content, w_title("Licença"));
     w_add(content, w_label_wrap("Finan+ — Copyright (C) 2026 Juscelino Be.\n\n"
                                 "Este programa é software livre: você pode redistribuí-lo e/ou modificá-lo sob os termos da Licença Pública Geral GNU (GNU GPL), "
@@ -589,7 +672,7 @@ void page_settings_refresh(void) {
     w_add(body, head);
     split_mode = APP->layout != LAYOUT_NARROW;
     /* na ordem de SECTIONS */
-    GtkWidget *cards[N_SECTIONS] = {appearance(), notifications(), assistant(), recurring(), privacy(), data(), about()};
+    GtkWidget *cards[N_SECTIONS] = {appearance(), notifications(), features(), assistant(), recurring(), privacy(), data(), about()};
     if (split_mode) {
         int sel = section_index(selected ? selected : "aparencia");
         GtkWidget *split = w_hbox(18);

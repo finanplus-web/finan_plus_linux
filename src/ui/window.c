@@ -11,6 +11,7 @@
  */
 #include "app.h"
 #include "pages.h"
+#include "core/features.h"
 #include "theme.h"
 #include "widgets.h"
 #include "core/backup.h"
@@ -101,6 +102,8 @@ static void update_nav_icons(void) {
 }
 
 void app_show_page(PageId p) {
+    /* Assistente oculto em Recursos do app: a página sai da lista e atalhos para ela levam ao Início */
+    if (p == PAGE_ASSIST && APP->state && !feature_visible(APP->state, FEATURE_ASSISTANT)) p = PAGE_HOME;
     APP->page = p;
     gtk_stack_set_visible_child(GTK_STACK(W.content_stack), APP->page_root[p]);
     adw_window_title_set_title(W.title, PAGES[p].title);
@@ -151,6 +154,10 @@ static void on_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer u) {
 
 static void refresh_sidebar(void) {
     if (!W.sidebar_total) return;
+    gboolean assist = feature_visible(APP->state, FEATURE_ASSISTANT);
+    GtkListBoxRow *ar = gtk_list_box_get_row_at_index(GTK_LIST_BOX(W.sidebar_list), PAGE_ASSIST);
+    if (ar) gtk_widget_set_visible(GTK_WIDGET(ar), assist);
+    if (!assist && APP->page == PAGE_ASSIST) app_show_page(PAGE_HOME);
     w_clear(W.sidebar_total);
     Cents bal = current_balance(APP->state);
     Cents fut = future_balance(APP->state, ym_last(day_ym(APP->today)), APP->today);
@@ -239,7 +246,7 @@ static void act(GSimpleAction *a, GVariant *p, gpointer u) {
     if (adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(APP->window)) && strcmp(n, "quit") != 0) return;
     if (!strcmp(n, "new-expense")) new_expense();
     else if (!strcmp(n, "new-income")) new_income();
-    else if (!strcmp(n, "new-goal")) editor_goal(NULL);
+    else if (!strcmp(n, "new-goal")) { if (feature_visible(APP->state, FEATURE_GOALS)) editor_goal(NULL); }
     else if (!strcmp(n, "page-home")) app_show_page(PAGE_HOME);
     else if (!strcmp(n, "page-moves")) app_show_page(PAGE_MOVES);
     else if (!strcmp(n, "page-money")) app_show_page(PAGE_MONEY);
@@ -247,7 +254,7 @@ static void act(GSimpleAction *a, GVariant *p, gpointer u) {
     else if (!strcmp(n, "page-assist")) app_show_page(PAGE_ASSIST);
     else if (!strcmp(n, "page-settings")) app_show_page(PAGE_SETTINGS);
     else if (!strcmp(n, "search")) { app_show_page(PAGE_MOVES); page_moves_focus_search(); }
-    else if (!strcmp(n, "ask")) { app_show_page(PAGE_ASSIST); page_assist_focus_question(); }
+    else if (!strcmp(n, "ask")) { if (feature_visible(APP->state, FEATURE_ASSISTANT)) { app_show_page(PAGE_ASSIST); page_assist_focus_question(); } }
     else if (!strcmp(n, "privacy")) toggle_privacy();
     else if (!strcmp(n, "lock")) app_lock();
     else if (!strcmp(n, "pdf")) report_pdf_dialog(APP->filters.from, APP->filters.to);

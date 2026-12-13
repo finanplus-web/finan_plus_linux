@@ -1,5 +1,13 @@
 # Changelog — Finan+ para Linux
 
+## Não lançado
+
+### Recursos do app
+
+- **Ajustes › Recursos do app** (como no Android 1.16): oculte o que você não usa, em três grupos. Em Planejamento, Metas, Limites por categoria e Recorrências. Em Cartões e contas, Cartões de crédito. Em Extras, Assistente, Calendário e o simulador "E se...?". Ocultar só tira da tela os pontos de entrada (cartões do Início e de Meu dinheiro, a página do Assistente, a chave Lista | Calendário, a forma de pagamento no cartão, "Repetir mensalmente"); nada é apagado e as contas do app continuam iguais. Ao ocultar um recurso com dados, um aviso diz o que continua valendo (por exemplo, faturas em aberto continuam no "Falta pagar"). A escolha vai no backup com os mesmos nomes do Android e do web.
+- **Nova categoria sem sair do lançamento**: no editor, a linha "Nova categoria" cria a categoria no tipo escolhido (despesa ou receita) e já deixa selecionada.
+- **Apoiar o Finan+** em Ajustes › Sobre: doação opcional por Pix, com "Copiar Pix copia e cola" e "Copiar chave Pix". O código é montado no próprio app, sem valor e sem internet, igual ao do Android e do web. Não há lembrete nem aviso pedindo doação.
+
 ## 1.5.0 — Em dia com o Android 1.19 (13/12/2026)
 
 O Finan+ para Linux alcança o app Android 1.19 e o Finan+ web: backup compatível com tudo o que o Android grava, transferência entre contas, reserva para metas, estorno no cartão e anotações, os temas pastel com os ícones Phosphor, e só as cores do Finan+, sem interferência do tema do sistema.

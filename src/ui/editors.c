@@ -5,6 +5,7 @@
  * As validações e mensagens vêm de core/ops.c (as mesmas do app Android).
  */
 #include "pages.h"
+#include "core/features.h"
 #include "widgets.h"
 #include "core/finance.h"
 #include <string.h>
@@ -210,6 +211,8 @@ typedef struct {
     GtkWidget *subtitle, *more_btn, *more; /* "Mais opções" (1.6.0): conta, situação, parcelas e repetição */
     gboolean paid_touched;                  /* a pessoa escolheu a situação: trocar a data não muda mais */
     gboolean is_new;
+    gboolean allow_card; /* cartões ocultos em Recursos do app: só ao editar uma compra que já é no cartão */
+    GtkWidget *new_cat;  /* "Nova categoria" sem sair do lançamento (Android 1.18) */
     char *hint_cat;
     Categorizer *cz[2];
 } TxEd;
@@ -224,7 +227,7 @@ static void tx_ed_free(TxEd *e) {
 }
 
 static gboolean tx_card_mode(TxEd *e) {
-    return e->kind == KIND_EXPENSE && APP->state->cards->len && !e->payment && row_combo_get(e->method) == 1;
+    return e->allow_card && e->kind == KIND_EXPENSE && APP->state->cards->len && !e->payment && row_combo_get(e->method) == 1;
 }
 
 /* situação: 0 = já paga/recebida, 1 = a pagar/receber (rótulos conforme o tipo) */
@@ -251,7 +254,7 @@ static void tx_update_titles(TxEd *e) {
 }
 
 static void tx_update_visibility(TxEd *e) {
-    gboolean can_card = e->kind == KIND_EXPENSE && APP->state->cards->len && !e->payment;
+    gboolean can_card = e->allow_card && e->kind == KIND_EXPENSE && APP->state->cards->len && !e->payment;
     gboolean card = tx_card_mode(e);
     gtk_widget_set_visible(e->method, can_card);
     gtk_widget_set_visible(e->card, card);
@@ -277,6 +280,21 @@ static void tx_open_bill(gpointer p) {
 }
 
 static void tx_hint_update(TxEd *e);
+
+/* cria a categoria na hora, do tipo escolhido (despesa ou receita), e já deixa selecionada */
+static void on_new_cat(AdwEntryRow *row, TxEd *e) {
+    g_autofree char *name = g_strdup(gtk_editable_get_text(GTK_EDITABLE(row)));
+    OpErr err = {0};
+    if (!ops_add_category(APP->state, e->kind, name, &err)) { dlg_notice(err.title, err.msg); return; }
+    GPtrArray *cs = APP->state->cats[e->kind];
+    g_free(name);
+    name = g_strdup(cs->pdata[cs->len - 1]); /* o nome como foi gravado (sem espaços sobrando) */
+    g_autoptr(GPtrArray) names = cats_with(e->kind, NULL);
+    combo_set_items(e->cat, names, name);
+    gtk_editable_set_text(GTK_EDITABLE(row), "");
+    app_commit();
+    app_toast("Categoria criada › %s", name);
+}
 
 static void tx_set_kind(TxEd *e, Kind k) {
     if (k == e->kind) return;
@@ -427,6 +445,7 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     e->payment = tx && tx_is_payment(tx);
     e->kind = tx ? tx->kind : kind;
     e->is_new = tx == NULL;
+    e->allow_card = feature_visible(s, FEATURE_CARDS) || (tx && tx_is_card(tx));
     Frame *f = frame_new(tx ? "Editar lançamento" : "Novo lançamento", "", "Salvar");
     e->f = f;
     g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)tx_ed_free);
@@ -501,6 +520,14 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     adw_combo_row_set_expression(ADW_COMBO_ROW(e->cat), gtk_property_expression_new(GTK_TYPE_STRING_OBJECT, NULL, "string"));
     adw_combo_row_set_enable_search(ADW_COMBO_ROW(e->cat), TRUE);
     gadd(gm, e->cat);
+    if (!e->payment) {
+        e->new_cat = adw_entry_row_new();
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->new_cat), "Nova categoria");
+        adw_entry_row_set_show_apply_button(ADW_ENTRY_ROW(e->new_cat), TRUE);
+        gtk_widget_set_tooltip_text(e->new_cat, "Digite o nome e confirme: a categoria é criada no tipo escolhido acima e já fica selecionada");
+        g_signal_connect(e->new_cat, "apply", G_CALLBACK(on_new_cat), e);
+        gadd(gm, e->new_cat);
+    }
     e->date = row_date("Data", tx ? tx->date : on, FALSE);
     gadd(gm, e->date);
     e->desc = row_entry("Descrição (opcional)", tx ? tx->desc : "", 200);
@@ -562,6 +589,7 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
         gadd(g3, e->mode);
         e->recurring = row_switch("Repetir mensalmente", "Cria uma recorrência a partir desta data", FALSE);
         gadd(g3, e->recurring);
+        gtk_widget_set_visible(e->recurring, feature_visible(s, FEATURE_RECURRING));
         g_signal_connect(e->reps, "notify::value", G_CALLBACK(on_tx_changed), e);
     }
     tx_set_more(e, tx != NULL);

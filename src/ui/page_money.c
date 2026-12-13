@@ -8,6 +8,7 @@
  * bem largas, contas, metas e limites lado a lado, e as categorias em quadradinhos coloridos.
  */
 #include "pages.h"
+#include "core/features.h"
 #include "widgets.h"
 #include "core/finance.h"
 #include <string.h>
@@ -103,16 +104,19 @@ static GtkWidget *wallet_row(const char *icon, const char *color, const char *na
 static GtkWidget *wallet(void) {
     const AppState *s = APP->state;
     GtkWidget *c = card_box();
-    g_autofree char *count = g_strdup_printf("%u conta(s) · %u cartão(ões)", s->accounts->len, s->cards->len);
-    w_add(c, money_head_c("account-balance", "blue", "Contas e cartões", count, NULL));
+    /* cartões ocultos em Recursos do app: só as contas aparecem (as faturas em aberto continuam no "Falta pagar") */
+    gboolean cards = feature_visible(s, FEATURE_CARDS);
+    g_autofree char *count = cards ? g_strdup_printf("%u conta(s) · %u cartão(ões)", s->accounts->len, s->cards->len)
+                                   : g_strdup_printf("%u conta(s)", s->accounts->len);
+    w_add(c, money_head_c("account-balance", "blue", cards ? "Contas e cartões" : "Contas", count, NULL));
     for (guint i = 0; i < s->accounts->len; i++) {
         Account *a = s->accounts->pdata[i];
         Cents b = account_balance(s, a);
         w_add(c, wallet_row("account-balance-wallet", "blue", a->name, "Conta", b, b < 0 ? "fin-money-mid fin-red" : "fin-money-mid",
                             a->id, G_CALLBACK(acc_clicked), -1));
     }
-    if (!s->cards->len) w_add(c, w_label_wrap("Sem cartão cadastrado. Você pode adicionar um para acompanhar faturas e vencimentos.", "fin-muted caption"));
-    for (guint i = 0; i < s->cards->len; i++) {
+    if (cards && !s->cards->len) w_add(c, w_label_wrap("Sem cartão cadastrado. Você pode adicionar um para acompanhar faturas e vencimentos.", "fin-muted caption"));
+    for (guint i = 0; cards && i < s->cards->len; i++) {
         Card *k = s->cards->pdata[i];
         CardStatus st;
         card_status(s, k, APP->today, &st);
@@ -147,7 +151,7 @@ static GtkWidget *wallet(void) {
         gtk_widget_set_tooltip_text(tr, "Transferir entre contas, sem contar como receita nem despesa");
         w_add(row, tr);
     }
-    w_add(row, w_button("Adicionar cartão", "add", "fin-pill", new_card, NULL, NULL));
+    if (cards) w_add(row, w_button("Adicionar cartão", "add", "fin-pill", new_card, NULL, NULL));
     w_add(c, row);
     return c;
 }
@@ -450,10 +454,27 @@ void page_money_refresh(void) {
     }
     w_add(head, strip);
     w_add(body, head);
-    GtkWidget *wal = wallet(), *lim = limits(), *gl = goals(), *sim = simulate(), *cat = categories();
+    const AppState *s = APP->state;
+    GtkWidget *wal = wallet(), *cat = categories();
+    GtkWidget *lim = feature_visible(s, FEATURE_LIMITS) ? limits() : NULL;
+    GtkWidget *gl = feature_visible(s, FEATURE_GOALS) ? goals() : NULL;
+    GtkWidget *sim = feature_visible(s, FEATURE_SIMULATOR) ? simulate() : NULL;
     if (APP->layout == LAYOUT_NARROW) {
         GtkWidget *all[] = {wal, lim, gl, sim, cat};
-        for (guint i = 0; i < G_N_ELEMENTS(all); i++) w_add(body, all[i]);
+        for (guint i = 0; i < G_N_ELEMENTS(all); i++) if (all[i]) w_add(body, all[i]);
+        return;
+    }
+    /* recursos ocultos deixam buracos: os cartões que sobraram vão para a grade em ordem, sem lacunas */
+    if (!lim || !gl || !sim) {
+        GtkWidget *g = gtk_grid_new();
+        gtk_grid_set_column_spacing(GTK_GRID(g), 18);
+        gtk_grid_set_row_spacing(GTK_GRID(g), 18);
+        gtk_grid_set_column_homogeneous(GTK_GRID(g), TRUE);
+        int cols = APP->layout == LAYOUT_XWIDE ? 3 : 2, n = 0;
+        GtkWidget *small[] = {wal, gl, lim, sim};
+        for (guint i = 0; i < G_N_ELEMENTS(small); i++) if (small[i]) { put(g, small[i], n % cols, n / cols, 1); n++; }
+        put(g, cat, 0, (n + cols - 1) / cols, cols);
+        w_add(body, g);
         return;
     }
     GtkWidget *g = gtk_grid_new();

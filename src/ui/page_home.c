@@ -7,6 +7,7 @@
  * (1.4.0); cada cartão vazio explica o que aparece ali, em vez de sumir.
  */
 #include "pages.h"
+#include "core/features.h"
 #include "charts.h"
 #include "widgets.h"
 #include "core/finance.h"
@@ -568,7 +569,8 @@ void page_home_refresh(void) {
     if (!body || !APP->state) return;
     w_clear(body);
     Layout l = APP->layout;
-    GtkWidget *hero_w = hero(), *assist = assistant_card();
+    const AppState *st = APP->state;
+    GtkWidget *hero_w = hero(), *assist = feature_visible(st, FEATURE_ASSISTANT) ? assistant_card() : NULL;
     if (l == LAYOUT_XWIDE) {
         /* três colunas (a primeira com o dobro da largura), três linhas */
         GtkWidget *g = grid_new();
@@ -579,13 +581,13 @@ void page_home_refresh(void) {
         put(g, flows_card(5), 2, 1, 1);
         put(g, spend_card(), 3, 1, 1);
         put(g, recent_card(2, 6), 0, 2, 2);
-        put(g, goals_card(), 2, 2, 1);
-        put(g, limits_card(), 3, 2, 1);
+        put(g, (feature_visible(st, FEATURE_GOALS) ? goals_card() : NULL), 2, 2, 1);
+        put(g, (feature_visible(st, FEATURE_LIMITS) ? limits_card() : NULL), 3, 2, 1);
         w_add(body, g);
         return;
     }
     if (l == LAYOUT_NARROW) {
-        GtkWidget *all[] = {hero_w, due_card(3), assist, balance_card(), spend_card(), flows_card(4), goals_card(), limits_card(), recent_card(1, 5)};
+        GtkWidget *all[] = {hero_w, due_card(3), assist, balance_card(), spend_card(), flows_card(4), (feature_visible(st, FEATURE_GOALS) ? goals_card() : NULL), (feature_visible(st, FEATURE_LIMITS) ? limits_card() : NULL), recent_card(1, 5)};
         for (guint i = 0; i < G_N_ELEMENTS(all); i++) if (all[i]) { gtk_widget_set_valign(all[i], GTK_ALIGN_START); w_add(body, all[i]); }
         return;
     }
@@ -597,8 +599,8 @@ void page_home_refresh(void) {
     put(g, assist, 1, 1, 1);
     put(g, flows_card(5), 0, 2, 1);
     put(g, spend_card(), 1, 2, 1);
-    put(g, goals_card(), 0, 3, 1);
-    put(g, limits_card(), 1, 3, 1);
+    put(g, (feature_visible(st, FEATURE_GOALS) ? goals_card() : NULL), 0, 3, 1);
+    put(g, (feature_visible(st, FEATURE_LIMITS) ? limits_card() : NULL), 1, 3, 1);
     put(g, recent_card(2, 6), 0, 4, 2);
     w_add(body, g);
 }
