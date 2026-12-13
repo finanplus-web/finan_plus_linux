@@ -13,6 +13,7 @@
 #include "core/features.h"
 #include "core/donation.h"
 #include "core/debts.h"
+#include "core/shared.h"
 #include <string.h>
 
 #ifndef DICT_PATH
@@ -177,7 +178,11 @@ static const char *ANDROID_119 =
     "\"accounts\":[{\"id\":\"main\",\"name\":\"Conta principal\",\"initial\":0},{\"id\":\"poup\",\"name\":\"Poupança\",\"initial\":0}],"
     "\"cards\":[{\"id\":\"nu\",\"name\":\"Nu\",\"limit\":1000,\"close\":28,\"due\":5}],"
     "\"hiddenFeatures\":[\"simulador\",\"x-desconhecido\",\"simulador\",\"dividas\"],"
-    "\"shared\":[{\"id\":\"s1\",\"name\":\"Pizza\",\"total\":90,\"people\":[{\"id\":\"p1\",\"name\":\"Ana\",\"share\":45}]},\"lixo\"],"
+    "\"shared\":[{\"id\":\"s1\",\"name\":\"Pizza\",\"total\":90,\"date\":\"2026-11-06\",\"payer\":\"p1\",\"split\":\"equal\",\"note\":\"\","
+    "\"people\":[{\"id\":\"p1\",\"name\":\"Ana\",\"share\":45},{\"id\":\"p2\",\"name\":\"Bia\",\"share\":45}],"
+    "\"payments\":[{\"id\":\"q1\",\"person\":\"p2\",\"value\":20,\"date\":\"2026-11-07\"},{\"id\":\"q2\",\"person\":\"p2\",\"value\":99,\"date\":\"2026-11-08\"}],"
+    "\"receipt\":\"r-123.jpg\",\"receiptType\":\"image/jpeg\"},"
+    "{\"id\":\"s2\",\"name\":\"Sem par\",\"total\":10,\"date\":\"2026-11-06\",\"payer\":\"x\",\"people\":[{\"id\":\"x\",\"name\":\"Ana\",\"share\":10}]},\"lixo\"],"
     "\"theme\":\"light\"}";
 
 static void test_backup_android_119_fields(void) {
@@ -197,8 +202,14 @@ static void test_backup_android_119_fields(void) {
     g_assert_cmpuint(s->hidden_features->len, ==, 2);
     g_assert_cmpstr(s->hidden_features->pdata[0], ==, "simulador");
     g_assert_cmpstr(s->hidden_features->pdata[1], ==, "dividas");
-    g_assert_true(strstr(s->shared_json, "\"Pizza\"") != NULL);
-    g_assert_true(strstr(s->shared_json, "lixo") == NULL);
+    /* só a despesa válida entra; o pagamento acima da parte é descartado */
+    g_assert_cmpuint(s->shared->len, ==, 1);
+    g_assert_cmpint(dr.shared, ==, 2);
+    SharedExpense *pz = s->shared->pdata[0];
+    g_assert_cmpstr(pz->name, ==, "Pizza");
+    g_assert_cmpint(pz->total, ==, 9000);
+    g_assert_cmpuint(pz->payments->len, ==, 1);
+    g_assert_cmpstr(pz->receipt, ==, "r-123.jpg");
 
     /* fatura: compra 80 − estorno 30 = 50 */
     CardStatus cs;
@@ -215,7 +226,8 @@ static void test_backup_android_119_fields(void) {
     g_assert_cmpint(app_tx(b, "c2")->value, ==, -3000);
     g_assert_cmpstr(app_tx(b, "n1")->note, ==, "primeira linha\nsegunda");
     g_assert_cmpuint(b->hidden_features->len, ==, 2);
-    g_assert_cmpstr(b->shared_json, ==, s->shared_json);
+    g_assert_cmpuint(b->shared->len, ==, 1);
+    g_assert_cmpstr(((SharedExpense *)b->shared->pdata[0])->payer_id, ==, "p1");
     g_autofree char *again = backup_to_json(b, NULL);
     g_assert_cmpstr(again, ==, json);
 }
@@ -1518,6 +1530,67 @@ static void test_debts(void) {
     g_assert_cmpstr(e.title, ==, "Nome reservado");
 }
 
+/* ---- despesas compartilhadas (Android SharedTest) */
+static void test_shared(void) {
+    g_autoptr(AppState) s = app_state_new();
+    SharedPersonDraft ppl[3] = {{"", "Ana", ""}, {"", "Bia", ""}, {"", "Caio", ""}};
+    SharedDraft d = {.name = "Mercado do mês", .total = "100,00", .date = D("2026-12-01"), .split = SPLIT_EQUAL,
+                     .people = ppl, .n_people = 3, .payer_index = 0, .note = ""};
+    OpErr e = {0};
+    g_autofree char *id = NULL;
+    g_assert_true(shared_save(s, NULL, &d, &id, &e));
+    SharedExpense *x = app_shared(s, id);
+    /* partes iguais: o centavo que sobra fica com o primeiro */
+    g_assert_cmpint(((SharedPerson *)x->people->pdata[0])->share, ==, 3334);
+    g_assert_cmpint(((SharedPerson *)x->people->pdata[1])->share, ==, 3333);
+    const char *bia = ((SharedPerson *)x->people->pdata[1])->id, *caio = ((SharedPerson *)x->people->pdata[2])->id;
+    SharedSummary sm;
+    shared_summary(x, &sm);
+    g_assert_cmpint(sm.to_receive, ==, 6666);
+    g_assert_cmpint(shared_state(&sm), ==, SHARED_OPEN);
+    shared_summary_clear(&sm);
+    g_assert_false(shared_add_payment(s, id, x->payer_id, "10", D("2026-12-02"), &e));
+    g_assert_cmpstr(e.title, ==, "Quem pagou");
+    g_assert_false(shared_add_payment(s, id, bia, "40", D("2026-12-02"), &e));
+    g_assert_cmpstr(e.title, ==, "Valor acima do devido");
+    g_assert_true(shared_add_payment(s, id, bia, "10", D("2026-12-02"), &e));
+    g_assert_true(shared_settle(s, id, caio, D("2026-12-03"), &e));
+    shared_summary(x, &sm);
+    g_assert_cmpint(sm.received, ==, 4333);
+    g_assert_cmpint(shared_state(&sm), ==, SHARED_PARTIAL);
+    g_assert_cmpint(person_state(&g_array_index(sm.people, PersonStatus, 1)), ==, PERSON_PARTIAL);
+    g_assert_cmpint(person_state(&g_array_index(sm.people, PersonStatus, 2)), ==, PERSON_PAID);
+    shared_summary_clear(&sm);
+    /* divisão personalizada que não fecha */
+    SharedPersonDraft cp[2] = {{"", "Ana", "60"}, {"", "Bia", "30"}};
+    SharedDraft d2 = {.name = "Jantar", .total = "100", .date = D("2026-12-05"), .split = SPLIT_CUSTOM, .people = cp, .n_people = 2, .payer_index = 0};
+    g_assert_false(shared_save(s, NULL, &d2, NULL, &e));
+    g_assert_cmpstr(e.title, ==, "Divisão não fecha");
+    g_assert_nonnull(strstr(e.msg, "Faltam R$ 10,00"));
+    /* nomes repetidos */
+    SharedPersonDraft dup[2] = {{"", "Ana", ""}, {"", "ana", ""}};
+    SharedDraft d3 = {.name = "X", .total = "10", .date = D("2026-12-05"), .split = SPLIT_EQUAL, .people = dup, .n_people = 2, .payer_index = 0};
+    g_assert_false(shared_save(s, NULL, &d3, NULL, &e));
+    /* editar: tirar quem já pagou é barrado */
+    SharedPersonDraft ed[2] = {{x->payer_id, "Ana", ""}, {caio, "Caio", ""}};
+    SharedDraft d4 = {.name = "Mercado do mês", .total = "100", .date = D("2026-12-01"), .split = SPLIT_EQUAL, .people = ed, .n_people = 2, .payer_index = 0};
+    g_assert_false(shared_save(s, id, &d4, NULL, &e));
+    g_assert_cmpstr(e.title, ==, "Pagamentos registrados");
+    Cents pend, rec;
+    shared_totals(s, &pend, &rec);
+    g_assert_cmpint(pend, ==, 2333);
+    g_assert_cmpint(rec, ==, 4333);
+    /* ida e volta no backup */
+    g_autofree char *j = backup_to_json(s, NULL);
+    g_autoptr(AppState) b = backup_parse(j, -1, NULL, NULL);
+    g_assert_cmpuint(b->shared->len, ==, 1);
+    g_assert_cmpuint(((SharedExpense *)b->shared->pdata[0])->payments->len, ==, 2);
+    g_autofree char *j2 = backup_to_json(b, NULL);
+    g_assert_cmpstr(j2, ==, j);
+    shared_delete(s, id);
+    g_assert_cmpuint(s->shared->len, ==, 0);
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     /* JSON e dinheiro (4) */
@@ -1610,5 +1683,6 @@ int main(int argc, char **argv) {
     g_test_add_func("/notify/select-rules", test_notify_select);
     g_test_add_func("/balance/accumulated", test_accumulated);
     g_test_add_func("/debts/list-summary", test_debts);
+    g_test_add_func("/shared/rules-backup", test_shared);
     return g_test_run();
 }

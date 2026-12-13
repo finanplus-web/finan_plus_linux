@@ -6,6 +6,7 @@
  */
 #include "pages.h"
 #include "core/features.h"
+#include "core/shared.h"
 #include "widgets.h"
 #include "core/finance.h"
 #include <string.h>
@@ -1090,4 +1091,371 @@ void editor_limit(const char *category) {
     g_signal_connect(f->save, "clicked", G_CALLBACK(lim_save), e);
     if (category) g_signal_connect(delete_button(f, "Excluir limite"), "clicked", G_CALLBACK(lim_delete), e);
     frame_present(f, e->value);
+}
+
+/* ================================================================ despesas compartilhadas (Android 1.8) */
+
+typedef struct {
+    Frame *f;
+    char *id;
+    GtkWidget *name, *total, *date, *split, *payer, *note;
+    GtkWidget *people_box; /* linhas: GtkBox com [nome][parte][remover] */
+    gboolean syncing;
+} ShEd;
+
+static void sh_ed_free(ShEd *e) { g_free(e->id); g_free(e); }
+
+static void sh_sync_payer(ShEd *e);
+
+static void sh_row_remove(GtkButton *b, ShEd *e) {
+    GtkWidget *row = gtk_widget_get_parent(GTK_WIDGET(b));
+    gtk_box_remove(GTK_BOX(e->people_box), row);
+    sh_sync_payer(e);
+}
+
+static void sh_name_changed(GtkEditable *ed, ShEd *e) { (void)ed; sh_sync_payer(e); }
+
+static void sh_add_row(ShEd *e, const char *pid, const char *name, const char *share) {
+    GtkWidget *row = w_hbox(6);
+    g_object_set_data_full(G_OBJECT(row), "pid", g_strdup(pid ? pid : ""), g_free);
+    GtkWidget *n = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(n), "Nome");
+    gtk_entry_set_max_length(GTK_ENTRY(n), SHARED_PERSON_MAX);
+    gtk_editable_set_text(GTK_EDITABLE(n), name ? name : "");
+    gtk_widget_set_hexpand(n, TRUE);
+    g_signal_connect(n, "changed", G_CALLBACK(sh_name_changed), e);
+    GtkWidget *v = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(v), "Parte (R$)");
+    gtk_editable_set_width_chars(GTK_EDITABLE(v), 10);
+    gtk_editable_set_text(GTK_EDITABLE(v), share ? share : "");
+    gtk_widget_set_visible(v, row_combo_get(e->split) == SPLIT_CUSTOM);
+    g_autofree char *close_icon = icon_name("close");
+    GtkWidget *rm = gtk_button_new_from_icon_name(close_icon);
+    gtk_widget_add_css_class(rm, "flat");
+    gtk_widget_set_tooltip_text(rm, "Remover participante");
+    g_signal_connect(rm, "clicked", G_CALLBACK(sh_row_remove), e);
+    g_object_set_data(G_OBJECT(row), "name", n);
+    g_object_set_data(G_OBJECT(row), "share", v);
+    w_add(row, n);
+    w_add(row, v);
+    w_add(row, rm);
+    w_add(e->people_box, row);
+}
+
+static void sh_add_clicked(GtkButton *b, ShEd *e) { (void)b; sh_add_row(e, NULL, "", ""); sh_sync_payer(e); }
+
+/* "Quem pagou" acompanha os nomes digitados, mantendo a posição escolhida */
+static void sh_sync_payer(ShEd *e) {
+    if (e->syncing) return;
+    e->syncing = TRUE;
+    int keep = row_combo_get(e->payer);
+    GtkStringList *sl = gtk_string_list_new(NULL);
+    int i = 0;
+    for (GtkWidget *r = gtk_widget_get_first_child(e->people_box); r; r = gtk_widget_get_next_sibling(r), i++) {
+        const char *t = gtk_editable_get_text(GTK_EDITABLE(g_object_get_data(G_OBJECT(r), "name")));
+        g_autofree char *lab = *t ? g_strdup(t) : g_strdup_printf("Pessoa %d", i + 1);
+        gtk_string_list_append(sl, lab);
+    }
+    adw_combo_row_set_model(ADW_COMBO_ROW(e->payer), G_LIST_MODEL(sl));
+    g_object_unref(sl);
+    if (keep >= 0 && keep < i) adw_combo_row_set_selected(ADW_COMBO_ROW(e->payer), (guint)keep);
+    e->syncing = FALSE;
+}
+
+static void sh_split_changed(GObject *o, GParamSpec *ps, ShEd *e) {
+    (void)o; (void)ps;
+    gboolean custom = row_combo_get(e->split) == SPLIT_CUSTOM;
+    for (GtkWidget *r = gtk_widget_get_first_child(e->people_box); r; r = gtk_widget_get_next_sibling(r))
+        gtk_widget_set_visible(g_object_get_data(G_OBJECT(r), "share"), custom);
+}
+
+void shared_sheet(const char *id);
+
+static void sh_save(GtkButton *b, ShEd *e) {
+    (void)b;
+    if (e->f->closing) return;
+    g_autoptr(GArray) ppl = g_array_new(FALSE, TRUE, sizeof(SharedPersonDraft));
+    for (GtkWidget *r = gtk_widget_get_first_child(e->people_box); r; r = gtk_widget_get_next_sibling(r)) {
+        SharedPersonDraft p = {g_object_get_data(G_OBJECT(r), "pid"),
+                               gtk_editable_get_text(GTK_EDITABLE(g_object_get_data(G_OBJECT(r), "name"))),
+                               gtk_editable_get_text(GTK_EDITABLE(g_object_get_data(G_OBJECT(r), "share")))};
+        g_array_append_val(ppl, p);
+    }
+    Day date;
+    if (!row_date_get(e->date, &date)) date = DAY_NONE;
+    SharedDraft d = {.name = row_text(e->name), .total = row_text(e->total), .date = date,
+                     .split = row_combo_get(e->split) == SPLIT_CUSTOM ? SPLIT_CUSTOM : SPLIT_EQUAL,
+                     .people = (const SharedPersonDraft *)ppl->data, .n_people = (int)ppl->len,
+                     .payer_index = row_combo_get(e->payer), .note = row_text(e->note)};
+    OpErr err;
+    g_autofree char *saved = NULL;
+    gboolean ok = shared_save(APP->state, e->id, &d, &saved, &err);
+    if (apply(e->f, ok, &err, e->id ? "Despesa atualizada" : "Despesa compartilhada criada")) shared_sheet(saved);
+}
+
+void editor_shared(const char *id) {
+    SharedExpense *x = id ? app_shared(APP->state, id) : NULL;
+    ShEd *e = g_new0(ShEd, 1);
+    e->id = x ? g_strdup(x->id) : NULL;
+    Frame *f = frame_new(x ? "Editar despesa compartilhada" : "Nova despesa compartilhada",
+                         "Quem pagou recebe de cada participante a parte dele. Não mexe no saldo das contas nem nos lançamentos.", "Salvar");
+    e->f = f;
+    g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)sh_ed_free);
+    GtkWidget *g1 = group(f->content, NULL);
+    char b1[48];
+    e->name = row_entry("Nome", x ? x->name : "", SHARED_NAME_MAX);
+    gtk_widget_set_tooltip_text(e->name, "Ex.: Mercado do mês");
+    e->total = row_entry("Valor total (R$)", x ? money_input(x->total, b1) : "", 20);
+    e->date = row_date("Data", x ? x->date : APP->today, FALSE);
+    const char *splits[2] = {"Partes iguais", "Valor de cada um"};
+    e->split = row_combo("Divisão", splits, 2, x && x->split == SPLIT_CUSTOM ? 1 : 0);
+    gadd(g1, e->name);
+    gadd(g1, e->total);
+    gadd(g1, e->date);
+    gadd(g1, e->split);
+
+    w_add(f->content, w_label("Participantes", "heading"));
+    w_add(f->content, w_label_wrap("Inclua quem pagou. Na divisão \"Valor de cada um\", as partes precisam somar o total.", "fin-muted caption"));
+    e->people_box = w_vbox(6);
+    w_add(f->content, e->people_box);
+    const char *empty[1] = {""};
+    e->payer = row_combo("Quem pagou", empty, 1, 0);
+    int payer_idx = 0;
+    if (x) {
+        for (guint i = 0; i < x->people->len; i++) {
+            SharedPerson *p = x->people->pdata[i];
+            char b2[48];
+            sh_add_row(e, p->id, p->name, money_input(p->share, b2));
+            if (!strcmp(p->id, x->payer_id)) payer_idx = (int)i;
+        }
+    } else {
+        sh_add_row(e, NULL, "", "");
+        sh_add_row(e, NULL, "", "");
+    }
+    GtkWidget *add = gtk_button_new_with_label("Adicionar pessoa");
+    gtk_widget_add_css_class(add, "fin-pill");
+    gtk_widget_set_halign(add, GTK_ALIGN_START);
+    g_signal_connect(add, "clicked", G_CALLBACK(sh_add_clicked), e);
+    w_add(f->content, add);
+    GtkWidget *g2 = group(f->content, NULL);
+    gadd(g2, e->payer);
+    e->note = row_entry("Observação (opcional)", x ? x->note : "", SHARED_NOTE_MAX);
+    gadd(g2, e->note);
+    sh_sync_payer(e);
+    adw_combo_row_set_selected(ADW_COMBO_ROW(e->payer), (guint)payer_idx);
+    g_signal_connect(e->split, "notify::selected", G_CALLBACK(sh_split_changed), e);
+    g_signal_connect(f->save, "clicked", G_CALLBACK(sh_save), e);
+    frame_present(f, e->name);
+}
+
+/* ---- registrar pagamento */
+
+typedef struct { Frame *f; char *expense, *person; GtkWidget *value, *date; } PayEd;
+static void pay_ed_free(PayEd *e) { g_free(e->expense); g_free(e->person); g_free(e); }
+
+static void pay_save(GtkButton *b, PayEd *e) {
+    (void)b;
+    if (e->f->closing) return;
+    Day date;
+    if (!row_date_get(e->date, &date)) date = DAY_NONE;
+    OpErr err;
+    gboolean ok = shared_add_payment(APP->state, e->expense, e->person, row_text(e->value), date, &err);
+    g_autofree char *exp = g_strdup(e->expense);
+    if (apply(e->f, ok, &err, "Pagamento registrado")) shared_sheet(exp);
+}
+
+static void shared_payment_editor(const char *expense_id, const char *person_id) {
+    SharedExpense *x = app_shared(APP->state, expense_id);
+    const SharedPerson *p = x ? shared_person(x, person_id) : NULL;
+    if (!p) return;
+    SharedSummary sm;
+    shared_summary(x, &sm);
+    Cents rem = 0;
+    for (guint i = 0; i < sm.people->len; i++) {
+        PersonStatus *ps = &g_array_index(sm.people, PersonStatus, i);
+        if (ps->person == p) rem = person_remaining(ps);
+    }
+    shared_summary_clear(&sm);
+    g_autofree char *mr = app_money(rem);
+    g_autofree char *sub = g_strdup_printf("%s deve %s. O pagamento pode ser parcial.", p->name, mr);
+    PayEd *e = g_new0(PayEd, 1);
+    e->expense = g_strdup(expense_id);
+    e->person = g_strdup(person_id);
+    Frame *f = frame_new("Registrar pagamento", sub, "Registrar");
+    e->f = f;
+    g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)pay_ed_free);
+    GtkWidget *g = group(f->content, NULL);
+    char b[48];
+    e->value = row_entry("Valor (R$)", money_input(rem, b), 20);
+    e->date = row_date("Data", APP->today, FALSE);
+    gadd(g, e->value);
+    gadd(g, e->date);
+    g_signal_connect(f->save, "clicked", G_CALLBACK(pay_save), e);
+    frame_present(f, e->value);
+}
+
+/* ---- detalhes: quem deve, pagamentos, editar e excluir */
+
+typedef struct { char *expense, *other; AdwDialog *dlg; } ShAct;
+static void sh_act_free(gpointer p) { ShAct *a = p; g_free(a->expense); g_free(a->other); g_free(a); }
+
+static void sh_reopen(ShAct *a) {
+    g_autofree char *id = g_strdup(a->expense);
+    adw_dialog_force_close(a->dlg);
+    if (app_shared(APP->state, id)) shared_sheet(id);
+}
+
+static void act_pay(gpointer p) {
+    ShAct *a = p;
+    g_autofree char *x = g_strdup(a->expense), *o = g_strdup(a->other);
+    adw_dialog_force_close(a->dlg);
+    shared_payment_editor(x, o);
+}
+
+static void act_settle(gpointer p) {
+    ShAct *a = p;
+    OpErr err;
+    if (!shared_settle(APP->state, a->expense, a->other, APP->today, &err)) { dlg_notice(err.title, err.msg); return; }
+    app_commit();
+    app_toast("Parte quitada");
+    sh_reopen(a);
+}
+
+static void act_del_payment_ok(gpointer p) {
+    ShAct *a = p;
+    shared_delete_payment(APP->state, a->expense, a->other);
+    app_commit();
+    app_toast("Pagamento excluído");
+    sh_reopen(a);
+}
+
+static ShAct *sh_act(AdwDialog *d, const char *x, const char *o) {
+    ShAct *a = g_new0(ShAct, 1);
+    a->dlg = d;
+    a->expense = g_strdup(x);
+    a->other = g_strdup(o);
+    return a;
+}
+
+static void act_del_payment(gpointer p) {
+    ShAct *a = p;
+    dlg_confirm("Excluir pagamento", "Excluir este pagamento? O valor volta a ficar pendente.", "Excluir", TRUE, act_del_payment_ok,
+                sh_act(a->dlg, a->expense, a->other), sh_act_free);
+}
+
+static void act_edit(gpointer p) {
+    ShAct *a = p;
+    g_autofree char *x = g_strdup(a->expense);
+    adw_dialog_force_close(a->dlg);
+    editor_shared(x);
+}
+
+static void act_delete_ok(gpointer p) {
+    ShAct *a = p;
+    shared_delete(APP->state, a->expense);
+    app_commit();
+    adw_dialog_force_close(a->dlg);
+    app_toast("Despesa compartilhada excluída");
+}
+
+static void act_delete(gpointer p) {
+    ShAct *a = p;
+    dlg_confirm("Excluir despesa compartilhada", "Excluir a despesa e todos os pagamentos registrados nela?", "Excluir", TRUE,
+                act_delete_ok, sh_act(a->dlg, a->expense, NULL), sh_act_free);
+}
+
+void shared_sheet(const char *id) {
+    SharedExpense *x = app_shared(APP->state, id);
+    if (!x) return;
+    AdwDialog *d = adw_dialog_new();
+    adw_dialog_set_title(d, x->name);
+    adw_dialog_set_content_width(d, 560);
+    adw_dialog_set_content_height(d, 640);
+    GtkWidget *tv = adw_toolbar_view_new();
+    adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(tv), adw_header_bar_new());
+    GtkWidget *sw = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sw), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    GtkWidget *c = w_vbox(12);
+    gtk_widget_set_margin_start(c, 18);
+    gtk_widget_set_margin_end(c, 18);
+    gtk_widget_set_margin_top(c, 12);
+    gtk_widget_set_margin_bottom(c, 18);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), c);
+    adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), sw);
+    adw_dialog_set_child(d, tv);
+
+    SharedSummary sm;
+    shared_summary(x, &sm);
+    const SharedPerson *payer = shared_person(x, x->payer_id);
+    char dt[11];
+    g_autofree char *mt = app_money(x->total);
+    g_autofree char *head = g_strdup_printf("%s · %s · pagou: %s · %s", mt, day_br(x->date, dt), payer ? payer->name : "?",
+                                            x->split == SPLIT_CUSTOM ? "valor de cada um" : "partes iguais");
+    w_add(c, w_label_wrap(head, "fin-muted"));
+    GtkWidget *tot = w_hbox(10);
+    gtk_box_set_homogeneous(GTK_BOX(tot), TRUE);
+    GtkWidget *a1 = w_vbox(2), *a2 = w_vbox(2);
+    w_add(a1, w_label("Falta receber", "fin-muted caption"));
+    w_add(a1, w_money(shared_pending(&sm), "fin-money-mid fin-red"));
+    w_add(a2, w_label("Recebido", "fin-muted caption"));
+    w_add(a2, w_money(sm.received, "fin-money-mid fin-green"));
+    w_add(tot, a1);
+    w_add(tot, a2);
+    w_add(c, tot);
+    w_add(c, w_label(shared_state_label(shared_state(&sm)), "heading"));
+    if (x->note[0]) w_add(c, w_label_wrap(x->note, "fin-muted"));
+    if (x->receipt[0]) w_add(c, w_label_wrap("Tem comprovante guardado no app Android.", "fin-muted caption"));
+
+    w_add(c, w_label("Participantes", "heading"));
+    for (guint i = 0; i < sm.people->len; i++) {
+        PersonStatus *ps = &g_array_index(sm.people, PersonStatus, i);
+        GtkWidget *row = w_vbox(4);
+        gtk_widget_add_css_class(row, "fin-soft");
+        GtkWidget *top = w_hbox(8);
+        GtkWidget *n = w_label(ps->person->name, "heading");
+        gtk_widget_set_hexpand(n, TRUE);
+        gtk_label_set_xalign(GTK_LABEL(n), 0);
+        w_add(top, n);
+        if (!ps->is_payer) w_add(top, w_money(ps->owed, NULL));
+        w_add(row, top);
+        PersonState st = person_state(ps);
+        g_autofree char *mp = app_money(ps->paid), *mr = app_money(person_remaining(ps));
+        g_autofree char *line = st == PERSON_PARTIAL ? g_strdup_printf("%s · devolveu %s, faltam %s", person_state_label(st), mp, mr)
+                                                     : g_strdup(person_state_label(st));
+        w_add(row, w_label_wrap(line, st == PERSON_PENDING ? "caption fin-red" : "fin-muted caption"));
+        if (st == PERSON_PENDING || st == PERSON_PARTIAL) {
+            GtkWidget *btns = w_hbox(6);
+            w_add(btns, w_pill("Registrar pagamento", act_pay, sh_act(d, x->id, ps->person->id), sh_act_free));
+            w_add(btns, w_pill("Quitar", act_settle, sh_act(d, x->id, ps->person->id), sh_act_free));
+            w_add(row, btns);
+        }
+        w_add(c, row);
+    }
+    if (x->payments->len) {
+        w_add(c, w_label("Pagamentos", "heading"));
+        for (guint i = 0; i < x->payments->len; i++) {
+            SharedPayment *p = x->payments->pdata[i];
+            const SharedPerson *who = shared_person(x, p->person_id);
+            GtkWidget *row = w_hbox(8);
+            g_autofree char *t = g_strdup_printf("%s · %s", who ? who->name : "?", day_br(p->date, dt));
+            GtkWidget *l = w_label(t, NULL);
+            gtk_widget_set_hexpand(l, TRUE);
+            gtk_label_set_xalign(GTK_LABEL(l), 0);
+            w_add(row, l);
+            w_add(row, w_money(p->value, "fin-green"));
+            GtkWidget *del = w_button(NULL, "delete", "flat", act_del_payment, sh_act(d, x->id, p->id), sh_act_free);
+            gtk_widget_set_tooltip_text(del, "Excluir pagamento");
+            w_add(row, del);
+            w_add(c, row);
+        }
+    }
+    shared_summary_clear(&sm);
+    GtkWidget *acts = w_hbox(8);
+    gtk_widget_set_halign(acts, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_top(acts, 8);
+    w_add(acts, w_pill("Editar", act_edit, sh_act(d, x->id, NULL), sh_act_free));
+    GtkWidget *del = w_button("Excluir", NULL, "destructive-action pill", act_delete, sh_act(d, x->id, NULL), sh_act_free);
+    w_add(acts, del);
+    w_add(c, acts);
+    adw_dialog_present(d, GTK_WIDGET(APP->window));
 }

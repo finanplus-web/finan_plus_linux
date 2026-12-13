@@ -142,6 +142,30 @@ typedef struct {
 } Recurring;
 typedef struct { char *category; Cents value; } Limit;
 
+/* Despesas compartilhadas (Android 1.8, DESPESAS-COMPARTILHADAS.md): quem pagou e a parte de cada um.
+ * Não mexem no saldo nem nos lançamentos: é um controle de quem deve a quem. */
+typedef struct { char *id; char *name; Cents share; } SharedPerson;
+typedef struct { char *id; char *person_id; Cents value; Day date; } SharedPayment;
+typedef enum { SPLIT_EQUAL, SPLIT_CUSTOM } SplitMode;
+typedef struct {
+    char *id;
+    char *name;
+    Cents total;
+    Day date;
+    char *payer_id;
+    GPtrArray *people;   /* SharedPerson* */
+    SplitMode split;
+    char *note;
+    /* comprovante: o arquivo fica só no aparelho Android; aqui só o nome vai e volta no backup */
+    char *receipt, *receipt_type;
+    GPtrArray *payments; /* SharedPayment* */
+} SharedExpense;
+SharedPerson *shared_person_new(const char *id, const char *name, Cents share);
+SharedPayment *shared_payment_new(const char *id, const char *person_id, Cents value, Day date);
+SharedExpense *shared_expense_new(const char *id, const char *name, Cents total, Day date, const char *payer_id, SplitMode split);
+SharedExpense *shared_expense_copy(const SharedExpense *e);
+void shared_expense_free(SharedExpense *e);
+
 /* Estado completo do app. É o que vai para o backup JSON (compatível com o Finan+ web). */
 typedef struct {
     GPtrArray *txs;       /* Tx* */
@@ -155,9 +179,8 @@ typedef struct {
     /* minutos sem usar até bloquear; 0 = desativado */
     int auto_lock;
     ThemeId theme;
-    /* Despesas compartilhadas (Android 1.8), guardadas como o JSON do backup ("[...]" ou "") para irem e
-     * voltarem sem perda enquanto o Linux não tem a tela delas. */
-    char *shared_json;
+    /* despesas compartilhadas (Android 1.8): SharedExpense* */
+    GPtrArray *shared;
     /* recursos ocultos (Android 1.16, RECURSOS.md): só esconde da tela, não apaga nada (char*) */
     GPtrArray *hidden_features;
 } AppState;

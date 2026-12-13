@@ -60,6 +60,10 @@ add("expense", -80, day(0, 3), "Estorno tênis", "Lazer", card="nu")
 add("expense", 300, day(0, 6), "Guardar na poupança", "Transferência", transferId="tr1")
 add("income", 300, day(0, 6), "Guardar na poupança", "Transferência", acc="poup", transferId="tr1")
 add("expense", 500, day(0, 6), "Meta › Viagem", "Metas", goalId="g-viagem")
+# dívida em parcelas (Meu dinheiro › Dívidas)
+for i, off in enumerate((-1, 0, 1), start=3):
+    add("expense", 121.40, day(off, 13), f"Empréstimo banco ({i}/12)", "Dívidas", paid=off < 0 or (off == 0 and past(13)),
+        groupId="emp1", parcel={"n": i, "total": 12})
 
 state = {
     "txs": txs,
@@ -76,9 +80,14 @@ state = {
         {"id": "r2", "kind": "expense", "desc": "Aluguel", "value": 1500, "category": "Moradia", "accountId": "main",
          "cardId": "", "day": 10, "active": True, "start": day(-3, 10), "last": "%04d-%02d" % month(0)},
     ],
-    "cats": {"expense": ["Alimentação", "Transporte", "Moradia", "Saúde", "Lazer", "Educação", "Outros"],
+    "cats": {"expense": ["Alimentação", "Transporte", "Moradia", "Saúde", "Lazer", "Educação", "Dívidas", "Outros"],
              "income": ["Salário", "Extra", "Investimentos", "Outros"]},
     "limits": {"Alimentação": 900, "Lazer": 200},
+    "shared": [{"id": "sh1", "name": "Mercado da república", "total": 450, "date": day(0, 2), "payer": "p1", "split": "equal",
+                "note": "", "people": [{"id": "p1", "name": "Eu", "share": 150}, {"id": "p2", "name": "Ana", "share": 150},
+                                       {"id": "p3", "name": "Caio", "share": 150}],
+                "payments": [{"id": "q1", "person": "p2", "value": 150, "date": day(0, 3)},
+                             {"id": "q2", "person": "p3", "value": 50, "date": day(0, 4)}]}],
     "privacy": False, "autoLock": 0, "theme": theme, "backupVersion": 5,
 }
 print(json.dumps(state, ensure_ascii=False, indent=1))

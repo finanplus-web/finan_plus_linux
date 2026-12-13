@@ -145,9 +145,70 @@ AppState *app_state_new_empty(void) {
     s->cats[KIND_EXPENSE] = g_ptr_array_new_with_free_func(g_free);
     s->limits = g_ptr_array_new_with_free_func((GDestroyNotify)limit_free);
     s->theme = THEME_AUTO;
-    s->shared_json = g_strdup("");
+    s->shared = g_ptr_array_new_with_free_func((GDestroyNotify)shared_expense_free);
     s->hidden_features = g_ptr_array_new_with_free_func(g_free);
     return s;
+}
+
+SharedPerson *shared_person_new(const char *id, const char *name, Cents share) {
+    SharedPerson *p = g_new0(SharedPerson, 1);
+    p->id = g_strdup(id);
+    p->name = g_strdup(name);
+    p->share = share;
+    return p;
+}
+
+static void shared_person_free(SharedPerson *p) { if (p) { g_free(p->id); g_free(p->name); g_free(p); } }
+
+SharedPayment *shared_payment_new(const char *id, const char *person_id, Cents value, Day date) {
+    SharedPayment *p = g_new0(SharedPayment, 1);
+    p->id = g_strdup(id);
+    p->person_id = g_strdup(person_id);
+    p->value = value;
+    p->date = date;
+    return p;
+}
+
+static void shared_payment_free(SharedPayment *p) { if (p) { g_free(p->id); g_free(p->person_id); g_free(p); } }
+
+SharedExpense *shared_expense_new(const char *id, const char *name, Cents total, Day date, const char *payer_id, SplitMode split) {
+    SharedExpense *e = g_new0(SharedExpense, 1);
+    e->id = g_strdup(id);
+    e->name = g_strdup(name);
+    e->total = total;
+    e->date = date;
+    e->payer_id = g_strdup(payer_id);
+    e->split = split;
+    e->note = g_strdup("");
+    e->receipt = g_strdup("");
+    e->receipt_type = g_strdup("");
+    e->people = g_ptr_array_new_with_free_func((GDestroyNotify)shared_person_free);
+    e->payments = g_ptr_array_new_with_free_func((GDestroyNotify)shared_payment_free);
+    return e;
+}
+
+SharedExpense *shared_expense_copy(const SharedExpense *o) {
+    SharedExpense *e = shared_expense_new(o->id, o->name, o->total, o->date, o->payer_id, o->split);
+    g_free(e->note); e->note = g_strdup(o->note);
+    g_free(e->receipt); e->receipt = g_strdup(o->receipt);
+    g_free(e->receipt_type); e->receipt_type = g_strdup(o->receipt_type);
+    for (guint i = 0; i < o->people->len; i++) {
+        SharedPerson *p = o->people->pdata[i];
+        g_ptr_array_add(e->people, shared_person_new(p->id, p->name, p->share));
+    }
+    for (guint i = 0; i < o->payments->len; i++) {
+        SharedPayment *p = o->payments->pdata[i];
+        g_ptr_array_add(e->payments, shared_payment_new(p->id, p->person_id, p->value, p->date));
+    }
+    return e;
+}
+
+void shared_expense_free(SharedExpense *e) {
+    if (!e) return;
+    g_free(e->id); g_free(e->name); g_free(e->payer_id); g_free(e->note); g_free(e->receipt); g_free(e->receipt_type);
+    g_ptr_array_unref(e->people);
+    g_ptr_array_unref(e->payments);
+    g_free(e);
 }
 
 AppState *app_state_new(void) {
@@ -187,8 +248,7 @@ AppState *app_state_copy(const AppState *o) {
     s->privacy = o->privacy;
     s->auto_lock = o->auto_lock;
     s->theme = o->theme;
-    g_free(s->shared_json);
-    s->shared_json = g_strdup(o->shared_json);
+    for (guint i = 0; i < o->shared->len; i++) g_ptr_array_add(s->shared, shared_expense_copy(o->shared->pdata[i]));
     for (guint i = 0; i < o->hidden_features->len; i++) g_ptr_array_add(s->hidden_features, g_strdup(o->hidden_features->pdata[i]));
     return s;
 }
@@ -204,7 +264,7 @@ void app_state_free(AppState *s) {
     g_ptr_array_unref(s->cats[1]);
     g_ptr_array_unref(s->limits);
     g_ptr_array_unref(s->hidden_features);
-    g_free(s->shared_json);
+    g_ptr_array_unref(s->shared);
     g_free(s);
 }
 
