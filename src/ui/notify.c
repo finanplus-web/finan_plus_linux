@@ -75,9 +75,9 @@ void notify_check(gboolean force) {
         g_autoptr(GDateTime) now = g_date_time_new_now_local();
         if (g_date_time_get_hour(now) < 9) return;
     }
-    g_autoptr(GPtrArray) items = reminders(APP->state, APP->today, 2);
+    g_autoptr(GPtrArray) items = notify_select(APP->state, APP->today, &APP->prefs->notify);
     if (!items->len) {
-        if (force) app_toast("Nada vencendo nos próximos 2 dias");
+        if (force) app_toast("Nada para avisar hoje com as escolhas atuais");
         return;
     }
     g_autofree char *key = notice_key(items, APP->today);
@@ -106,7 +106,7 @@ int notify_headless(GApplication *app) {
     if (!s) { store_free(st); prefs_free(pr); return 0; }
     Day today = day_today();
     if (generate_recurring(s, today) > 0) store_save(st, s, NULL);
-    GPtrArray *items = reminders(s, today, 2);
+    GPtrArray *items = notify_select(s, today, &pr->notify);
     if (items->len) {
         g_autofree char *key = notice_key(items, today);
         if (g_strcmp0(pr->last_notified, key) != 0) {

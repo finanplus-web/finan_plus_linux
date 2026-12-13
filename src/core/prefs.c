@@ -30,6 +30,36 @@ static int get_int(GKeyFile *k, const char *key, int def) {
     return e ? def : v;
 }
 
+const int NOTIFY_DAYS_BEFORE_OPTIONS[6] = {0, 1, 2, 3, 5, 7};
+
+void notify_options_default(NotifyOptions *o) {
+    *o = (NotifyOptions){.bills = TRUE, .overdue = TRUE, .income = TRUE, .invoices = TRUE, .days_before = 2,
+                         .weekdays = NOTIFY_ALL_DAYS, .today_any = TRUE};
+}
+
+char *notify_days_label(guint w) {
+    w &= NOTIFY_ALL_DAYS;
+    if (w == NOTIFY_ALL_DAYS) return g_strdup("Todos os dias");
+    if (w == 0x3Eu) return g_strdup("Dias úteis");
+    if (w == 0xC0u) return g_strdup("Fins de semana");
+    if (!w) return g_strdup("Nenhum dia");
+    static const char *const SHORT[8] = {"", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"};
+    GString *s = g_string_new(NULL);
+    for (int d = 1; d <= 7; d++) if (w & (1u << d)) g_string_append_printf(s, "%s%s", s->len ? ", " : "", SHORT[d]);
+    return g_string_free(s, FALSE);
+}
+
+char *notify_days_before_label(int n) {
+    if (n <= 0) return g_strdup("Só no dia do vencimento");
+    if (n == 1) return g_strdup("1 dia antes");
+    return g_strdup_printf("%d dias antes", n);
+}
+
+static gboolean valid_days_before(int n) {
+    for (guint i = 0; i < G_N_ELEMENTS(NOTIFY_DAYS_BEFORE_OPTIONS); i++) if (NOTIFY_DAYS_BEFORE_OPTIONS[i] == n) return TRUE;
+    return FALSE;
+}
+
 Prefs *prefs_load(const char *dir) {
     Prefs *p = g_new0(Prefs, 1);
     const char *env = g_getenv("FINAN_PLUS_CONFIG_DIR");
@@ -43,6 +73,15 @@ Prefs *prefs_load(const char *dir) {
     if (!p->pin_hash) p->pin_hash = g_strdup("");
     p->notifications = get_bool(k, "avisos", TRUE);
     p->notify_on_login = get_bool(k, "avisos_ao_entrar", FALSE);
+    notify_options_default(&p->notify);
+    p->notify.bills = get_bool(k, "avisos_contas", TRUE);
+    p->notify.overdue = get_bool(k, "avisos_atrasadas", TRUE);
+    p->notify.income = get_bool(k, "avisos_receber", TRUE);
+    p->notify.invoices = get_bool(k, "avisos_faturas", TRUE);
+    p->notify.days_before = get_int(k, "avisos_antecedencia", 2);
+    if (!valid_days_before(p->notify.days_before)) p->notify.days_before = 2;
+    p->notify.weekdays = (guint)get_int(k, "avisos_dias", (int)NOTIFY_ALL_DAYS) & NOTIFY_ALL_DAYS;
+    p->notify.today_any = get_bool(k, "avisos_no_dia_sempre", TRUE);
     p->assist_category = get_bool(k, "assistente_categoria", TRUE);
     p->assist_tips = get_bool(k, "assistente_dicas", TRUE);
     p->assist_ask = get_bool(k, "assistente_perguntas", TRUE);
@@ -76,6 +115,13 @@ gboolean prefs_save(Prefs *p, GError **error) {
     g_key_file_set_string(k, GROUP, "pin", p->pin_hash);
     g_key_file_set_boolean(k, GROUP, "avisos", p->notifications);
     g_key_file_set_boolean(k, GROUP, "avisos_ao_entrar", p->notify_on_login);
+    g_key_file_set_boolean(k, GROUP, "avisos_contas", p->notify.bills);
+    g_key_file_set_boolean(k, GROUP, "avisos_atrasadas", p->notify.overdue);
+    g_key_file_set_boolean(k, GROUP, "avisos_receber", p->notify.income);
+    g_key_file_set_boolean(k, GROUP, "avisos_faturas", p->notify.invoices);
+    g_key_file_set_integer(k, GROUP, "avisos_antecedencia", p->notify.days_before);
+    g_key_file_set_integer(k, GROUP, "avisos_dias", (int)p->notify.weekdays);
+    g_key_file_set_boolean(k, GROUP, "avisos_no_dia_sempre", p->notify.today_any);
     g_key_file_set_boolean(k, GROUP, "assistente_categoria", p->assist_category);
     g_key_file_set_boolean(k, GROUP, "assistente_dicas", p->assist_tips);
     g_key_file_set_boolean(k, GROUP, "assistente_perguntas", p->assist_ask);

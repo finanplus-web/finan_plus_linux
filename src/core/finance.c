@@ -442,3 +442,18 @@ char *csv_build(const AppState *s) {
     if (sorted->len == 0) g_string_append(out, "\r\n");
     return g_string_free(out, FALSE);
 }
+
+GPtrArray *notify_select(const AppState *s, Day today, const NotifyOptions *o) {
+    GPtrArray *all = reminders(s, today, MAX(0, o->days_before));
+    gboolean day_on = (o->weekdays & (1u << day_weekday(today))) != 0;
+    for (guint i = all->len; i-- > 0;) {
+        const Reminder *r = all->pdata[i];
+        gboolean keep = r->type == REMINDER_BILL_DUE ? o->bills
+                      : r->type == REMINDER_BILL_OVERDUE ? o->overdue
+                      : r->type == REMINDER_INCOME_DUE ? o->income
+                      : o->invoices;
+        if (keep && !day_on) keep = o->today_any && r->date == today;
+        if (!keep) g_ptr_array_remove_index(all, i);
+    }
+    return all;
+}
