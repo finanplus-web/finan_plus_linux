@@ -523,8 +523,8 @@ static GtkWidget *about(void) {
                                 "Este programa é distribuído na esperança de que seja útil, mas SEM NENHUMA GARANTIA, nem mesmo a garantia implícita de "
                                 "COMERCIABILIDADE ou de ADEQUAÇÃO A UMA FINALIDADE ESPECÍFICA. Veja a licença completa para mais detalhes.", "fin-muted"));
     w_add(content, license_block("/com/finanplus/FinanPlus/LICENSE", "licença completa (GNU GPL v3)"));
-    w_add(content, w_label_wrap("Ícones: Material Symbols, © Google, sob a Licença Apache 2.0 (compatível com a GPL v3).", "fin-muted"));
-    w_add(content, license_block("/com/finanplus/FinanPlus/APACHE-2.0.txt", "licença dos ícones (Apache 2.0)"));
+    w_add(content, w_label_wrap("Ícones: Phosphor Icons, © Phosphor Icons, sob a Licença MIT (compatível com a GPL v3).", "fin-muted"));
+    w_add(content, license_block("/com/finanplus/FinanPlus/PHOSPHOR-MIT.txt", "licença dos ícones (MIT)"));
     GtkWidget *ab = w_pill("Sobre o Finan+ e bibliotecas", about_dialog, NULL, NULL);
     gtk_widget_set_halign(ab, GTK_ALIGN_START);
     w_add(content, ab);

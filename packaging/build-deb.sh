@@ -36,9 +36,9 @@ License: GPL-3.0-or-later
  Em sistemas Debian, o texto completo está em /usr/share/common-licenses/GPL-3.
 
 Files: data/icons/symbolic/*
-Copyright: Google LLC
-License: Apache-2.0
- Em sistemas Debian, o texto completo está em /usr/share/common-licenses/Apache-2.0.
+Copyright: 2023 Phosphor Icons
+License: MIT
+ O texto completo está em /usr/share/doc/finan-plus/LICENSE-icones-MIT.
 EOT
 gzip -9n "$DOC/CHANGELOG.md"
 cat > "$DOC/changelog" <<EOT

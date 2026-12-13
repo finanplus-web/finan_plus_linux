@@ -68,7 +68,7 @@ install_data('data/icons/app/com.finanplus.FinanPlus.svg', install_dir: datadir 
 install_data('data/icons/app/com.finanplus.FinanPlus-symbolic.svg', install_dir: datadir / 'icons/hicolor/symbolic/apps')
 install_data('data/dicionario.txt', install_dir: datadir / 'finan-plus')
 install_data('LICENSE', 'README.md', 'FUNCIONALIDADES.md', 'ASSISTENTE.md', 'RECORRENCIAS.md', 'FATURAS.md', 'CHANGELOG.md', install_dir: datadir / 'doc/finan-plus')
-install_data('third_party/material-symbols/LICENSE', install_dir: datadir / 'doc/finan-plus', rename: 'LICENSE-icones-Apache-2.0')
+install_data('third_party/phosphor/LICENSE', install_dir: datadir / 'doc/finan-plus', rename: 'LICENSE-icones-MIT')
 install_man('data/finan-plus.1')
 
 # ---------------------------------------------------------------- testes

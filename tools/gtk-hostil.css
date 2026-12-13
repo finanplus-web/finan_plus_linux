@@ -1,0 +1,16 @@
+/* Finan+ — Copyright (C) 2026 Juscelino Be
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Um ~/.config/gtk-4.0/gtk.css "agressivo", como os que temas de distribuição gravam (Zorin, KDE, Blackline):
+ * degradês, sombra interna e cor direto no texto. Usado pelo workflow de capturas para conferir que o Finan+
+ * continua com as próprias cores mesmo com um tema assim instalado. */
+@define-color accent_bg_color #3daee9;
+@define-color window_bg_color #2a2e32;
+row:selected { background-image: linear-gradient(#bfe6fa, #a6d8f5); box-shadow: inset 0 0 0 100px #bfe6fa; }
+row:selected label { color: #f4f9fc; }
+button { background-image: linear-gradient(#4a5058, #3a3f45); text-shadow: 0 1px #000; }
+tooltip { background-image: linear-gradient(#ffffe0, #ffffc0); }
+tooltip label { color: #222; }
+headerbar { background-image: linear-gradient(#3daee9, #2a8fc4); }
+switch:checked { background-image: linear-gradient(#3daee9, #3daee9); }
+scrollbar slider { background-image: linear-gradient(#3daee9, #3daee9); }

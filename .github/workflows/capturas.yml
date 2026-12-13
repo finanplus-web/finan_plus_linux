@@ -55,6 +55,15 @@ jobs:
             # janela estreita (como no celular)
             sh tools/shot.sh "capturas/$tema-inicio-estreita.png" 0 420 860 || true
           done
+          # com um tema do sistema "agressivo" instalado (tools/gtk-hostil.css): o Finan+ tem que manter as próprias cores
+          for tema in $TEMAS; do
+            export FINAN_PLUS_DATA_DIR="$RUNNER_TEMP/dados-$tema" FINAN_PLUS_CONFIG_DIR="$RUNNER_TEMP/config-$tema"
+            export XDG_CONFIG_HOME="$RUNNER_TEMP/xdg-hostil"
+            mkdir -p "$XDG_CONFIG_HOME/gtk-4.0" && cp tools/gtk-hostil.css "$XDG_CONFIG_HOME/gtk-4.0/gtk.css"
+            unset FINAN_PLUS_START_SECTION
+            sh tools/shot.sh "capturas/$tema-tema-do-sistema.png" 0 1440 900 || true
+            unset XDG_CONFIG_HOME
+          done
           ls -la capturas
 
       - name: Guardar as capturas

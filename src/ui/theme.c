@@ -131,9 +131,12 @@ static char *build_css(const FinPalette *p) {
         "@define-color destructive_color %9$s;\n"
         "@define-color success_color %10$s;\n"
         "@define-color error_color %9$s;\n"
-        /* fundo com brilhos suaves, como no app */
-        ".fin-content { background-color: %1$s; background-image: radial-gradient(circle at 8%% 0%%, %12$s, transparent 38%%),"
-        " radial-gradient(circle at 96%% 6%%, %13$s, transparent 32%%); }\n"
+        /* Fundo liso. Os brilhos em degradê (radial-gradient) do app saíram do Linux: o GTK desenha o degradê em
+           faixas visíveis, sem a suavidade do Android, e o brilho ficava manchado atrás dos cartões. As cores dos brilhos
+           (glow_a, glow_b) seguem nas paletas: o Android e o web usam. */
+        ".fin-content { background-color: %1$s; background-image: none; }\n"
+        /* os argumentos posicionais precisam aparecer todos no formato (printf): brilhos guardados, sem uso */
+        "/* %12$s %13$s */\n"
         ".fin-card { background-color: %2$s; border: 1px solid %3$s; border-radius: 24px; padding: 18px;"
         " box-shadow: 0 6px 22px rgba(0,0,0,%19$s); }\n"
         ".fin-card.fin-hero { border-radius: 30px; padding: 22px; }\n"
@@ -200,8 +203,7 @@ static char *build_css(const FinPalette *p) {
         ".fin-theme-btn.selected { border-color: %6$s; background-color: alpha(%6$s, 0.18); }\n"
         ".fin-sidebar-total { background-color: %2$s; border: 1px solid %3$s; border-radius: 18px; padding: 12px; margin: 10px; }\n"
         ".navigation-sidebar > row { border-radius: 12px; margin: 2px 8px; padding: 8px 10px; }\n"
-        ".fin-lock { background-color: %1$s; background-image: radial-gradient(circle at 20%% 10%%, %12$s, transparent 45%%),"
-        " radial-gradient(circle at 80%% 90%%, %13$s, transparent 40%%); }\n"
+        ".fin-lock { background-color: %1$s; background-image: none; }\n"
         ".fin-pin-dot { min-width: 14px; min-height: 14px; border-radius: 99px; background-color: %11$s; }\n"
         ".fin-pin-dot.on { background-color: %6$s; }\n"
         ".fin-mono { font-family: monospace; font-size: 0.85em; }\n"
@@ -286,6 +288,24 @@ static char *build_widgets(const FinPalette *p) {
         ".fin-pill:checked, .fin-pill.selected { background-color: %4$s; color: %5$s; }\n"
         ".linked > togglebutton:checked, .linked > button:checked { background-color: %4$s; color: %5$s; background-image: none; }\n"
         ".linked > togglebutton:checked:hover { background-color: shade(%4$s, 1.08); }\n"
+        /* Blindagem contra o tema do sistema (só valem as cores do Finan+). Temas de distribuição (Zorin, KDE, Blackline…)
+           pintam seleção e botões com degradê (background-image), sombra interna (box-shadow) ou cor direto no texto
+           (row:selected label); como as regras acima só trocam background-color e color, o degradê e o texto do sistema
+           continuavam por cima, como na linha selecionada da barra lateral. Aqui esses três ficam com o Finan+. */
+        ".navigation-sidebar > row, .navigation-sidebar > row:hover, .navigation-sidebar > row:selected, .navigation-sidebar > row:focus,"
+        " list > row, list > row:selected, listview > row, listview > row:selected, columnview > listview > row:selected,"
+        " button, togglebutton, menubutton > button, headerbar, headerbar *, popover > contents, tooltip, entry, spinbutton,"
+        " switch, switch > slider, scale > trough, scale > trough > highlight, progressbar > trough > progress, notebook > header > tabs > tab"
+        " { background-image: none; text-shadow: none; -gtk-icon-shadow: none; }\n"
+        ".navigation-sidebar > row, .navigation-sidebar > row:selected, list > row:selected, listview > row:selected { box-shadow: none; outline-color: alpha(%4$s, 0.5); }\n"
+        ".navigation-sidebar > row label, .navigation-sidebar > row:selected label, .navigation-sidebar > row:hover label { color: %2$s; }\n"
+        ".navigation-sidebar > row image { color: %3$s; }\n"
+        "list > row:selected, listview > row:selected { background-color: alpha(%4$s, 0.16); color: %2$s; }\n"
+        "list > row:selected label, listview > row:selected label { color: %2$s; }\n"
+        "tooltip { background-color: %7$s; color: %2$s; border: 1px solid %8$s; border-radius: 10px; box-shadow: none; }\n"
+        "tooltip > box, tooltip label { background: none; color: %2$s; }\n"
+        "scrollbar slider { background-color: alpha(%2$s, 0.35); background-image: none; }\n"
+        "scrollbar slider:hover { background-color: alpha(%2$s, 0.5); }\n"
         "/* %6$s */\n",
         bg, text, muted, accent, on, accent2, sol, border, track, css(p->red));
 }
@@ -372,8 +392,8 @@ static char *build_extra(const FinPalette *p) {
         g_autofree char *hero = css(p->hero), *inner = css(p->hero_inner), *ht = css(p->hero_text), *hm = css(p->hero_muted),
                         *in = css(p->in_bg), *out = css(p->out_bg);
         g_string_append_printf(g,
-            ".fin-card.fin-hero { background-color: %1$s; background-image: none; border-color: transparent; color: %3$s;"
-            " box-shadow: 0 10px 28px alpha(%1$s, 0.45); }\n"
+            /* sem halo colorido em volta: no OLED ele aparecia como um brilho azulado no preto */
+            ".fin-card.fin-hero { background-color: %1$s; background-image: none; border-color: transparent; color: %3$s; }\n"
             ".fin-card.fin-hero .fin-muted, .fin-card.fin-hero .fin-eyebrow { color: %4$s; }\n"
             ".fin-card.fin-hero .fin-soft, .fin-card.fin-hero .fin-stat, .fin-card.fin-hero .fin-stat-soft { background-color: %2$s; }\n"
             ".fin-stat.fin-in, .fin-stat-soft.fin-in { background-color: %5$s; }\n"
