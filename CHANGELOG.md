@@ -1,5 +1,10 @@
 # Changelog — Finan+ para Linux
 
+## Não lançado — Só as cores do Finan+
+
+- **O tema do sistema não interfere mais.** Temas de distribuição (como os do Zorin OS, do KDE ou o Blackline) gravam um `gtk.css` que pinta a seleção, os botões e as dicas com degradê, sombra interna ou cor direto no texto. As regras do Finan+ só trocavam a cor de fundo, então o degradê e o texto do sistema continuavam por cima. Era isso que deixava a linha selecionada da barra lateral azul-clara com texto quase invisível. Agora a seleção, os botões, as dicas, o cabeçalho, as barras de rolagem e os interruptores usam só as cores do tema escolhido no Finan+. O tema **Sistema** continua existindo, mas só escolhe entre o Claro e o OLED Cinza do Finan+, conforme o modo claro ou escuro do computador.
+- As capturas automáticas (workflow **Capturas de tela**) agora fotografam o Início também com um tema do sistema "agressivo" instalado (`tools/gtk-hostil.css`), para pegar esse tipo de problema antes de publicar.
+
 ## Não lançado — Temas pastel e Lançamentos em pílula
 
 ### Para quem usa

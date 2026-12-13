@@ -286,6 +286,24 @@ static char *build_widgets(const FinPalette *p) {
         ".fin-pill:checked, .fin-pill.selected { background-color: %4$s; color: %5$s; }\n"
         ".linked > togglebutton:checked, .linked > button:checked { background-color: %4$s; color: %5$s; background-image: none; }\n"
         ".linked > togglebutton:checked:hover { background-color: shade(%4$s, 1.08); }\n"
+        /* Blindagem contra o tema do sistema (só valem as cores do Finan+). Temas de distribuição (Zorin, KDE, Blackline…)
+           pintam seleção e botões com degradê (background-image), sombra interna (box-shadow) ou cor direto no texto
+           (row:selected label); como as regras acima só trocam background-color e color, o degradê e o texto do sistema
+           continuavam por cima, como na linha selecionada da barra lateral. Aqui esses três ficam com o Finan+. */
+        ".navigation-sidebar > row, .navigation-sidebar > row:hover, .navigation-sidebar > row:selected, .navigation-sidebar > row:focus,"
+        " list > row, list > row:selected, listview > row, listview > row:selected, columnview > listview > row:selected,"
+        " button, togglebutton, menubutton > button, headerbar, headerbar *, popover > contents, tooltip, entry, spinbutton,"
+        " switch, switch > slider, scale > trough, scale > trough > highlight, progressbar > trough > progress, notebook > header > tabs > tab"
+        " { background-image: none; text-shadow: none; -gtk-icon-shadow: none; }\n"
+        ".navigation-sidebar > row, .navigation-sidebar > row:selected, list > row:selected, listview > row:selected { box-shadow: none; outline-color: alpha(%4$s, 0.5); }\n"
+        ".navigation-sidebar > row label, .navigation-sidebar > row:selected label, .navigation-sidebar > row:hover label { color: %2$s; }\n"
+        ".navigation-sidebar > row image { color: %3$s; }\n"
+        "list > row:selected, listview > row:selected { background-color: alpha(%4$s, 0.16); color: %2$s; }\n"
+        "list > row:selected label, listview > row:selected label { color: %2$s; }\n"
+        "tooltip { background-color: %7$s; color: %2$s; border: 1px solid %8$s; border-radius: 10px; box-shadow: none; }\n"
+        "tooltip > box, tooltip label { background: none; color: %2$s; }\n"
+        "scrollbar slider { background-color: alpha(%2$s, 0.35); background-image: none; }\n"
+        "scrollbar slider:hover { background-color: alpha(%2$s, 0.5); }\n"
         "/* %6$s */\n",
         bg, text, muted, accent, on, accent2, sol, border, track, css(p->red));
 }
