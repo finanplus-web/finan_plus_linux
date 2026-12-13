@@ -132,7 +132,7 @@ GtkWidget *w_level(double fraction, const char *variant) {
 
 char *icon_name(const char *name) { return g_strdup_printf("fin-%s-symbolic", name); }
 
-/* rótulo com ícone Material à esquerda (no lugar de setas de texto como ↑ ↓) */
+/* rótulo com ícone à esquerda (no lugar de setas de texto como ↑ ↓) */
 GtkWidget *w_icon_label(const char *icon, const char *text, const char *classes) {
     GtkWidget *b = w_hbox(4);
     GtkWidget *i = w_icon(icon, 14);

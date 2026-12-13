@@ -89,7 +89,7 @@ static GtkWidget *hero(void) {
     GtkWidget *dl = w_label(date, "heading");
     gtk_widget_set_hexpand(dl, TRUE);
     w_add(top, dl);
-    GtkWidget *priv = w_hbox(4); /* selo "Privado" com o ícone de escudo (Material Symbols) */
+    GtkWidget *priv = w_hbox(4); /* selo "Privado" com o ícone de escudo (Phosphor) */
     gtk_widget_add_css_class(priv, "fin-badge");
     gtk_widget_add_css_class(priv, "green");
     gtk_widget_set_valign(priv, GTK_ALIGN_CENTER);

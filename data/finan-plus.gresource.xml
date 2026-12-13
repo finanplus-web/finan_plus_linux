@@ -4,7 +4,7 @@
   <gresource prefix="/com/finanplus/FinanPlus">
     <file alias="dicionario.txt">dicionario.txt</file>
     <file alias="LICENSE">../LICENSE</file>
-    <file alias="APACHE-2.0.txt">../third_party/material-symbols/LICENSE</file>
+    <file alias="PHOSPHOR-MIT.txt">../third_party/phosphor/LICENSE</file>
     <file alias="icons/256x256/apps/com.finanplus.FinanPlus.png">icons/app/256.png</file>
     <file alias="icons/scalable/actions/fin-account-balance-symbolic.svg">icons/symbolic/fin-account-balance-symbolic.svg</file>
     <file alias="icons/scalable/actions/fin-account-balance-wallet-symbolic.svg">icons/symbolic/fin-account-balance-wallet-symbolic.svg</file>
