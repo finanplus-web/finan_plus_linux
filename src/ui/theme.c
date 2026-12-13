@@ -132,9 +132,11 @@ static char *build_css(const FinPalette *p) {
         "@define-color success_color %10$s;\n"
         "@define-color error_color %9$s;\n"
         /* Fundo liso. Os brilhos em degradê (radial-gradient) do app saíram do Linux: o GTK desenha o degradê em
-           faixas visíveis, sem a suavidade do Android, e o brilho ficava manchado atrás dos cartões. As cores %12$s
-           e %13$s seguem nas paletas (o Android e o web usam). */
+           faixas visíveis, sem a suavidade do Android, e o brilho ficava manchado atrás dos cartões. As cores dos brilhos
+           (glow_a, glow_b) seguem nas paletas: o Android e o web usam. */
         ".fin-content { background-color: %1$s; background-image: none; }\n"
+        /* os argumentos posicionais precisam aparecer todos no formato (printf): brilhos guardados, sem uso */
+        "/* %12$s %13$s */\n"
         ".fin-card { background-color: %2$s; border: 1px solid %3$s; border-radius: 24px; padding: 18px;"
         " box-shadow: 0 6px 22px rgba(0,0,0,%19$s); }\n"
         ".fin-card.fin-hero { border-radius: 30px; padding: 22px; }\n"
