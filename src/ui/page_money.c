@@ -10,6 +10,7 @@
 #include "pages.h"
 #include "core/features.h"
 #include "core/debts.h"
+#include "core/shared.h"
 #include "widgets.h"
 #include "core/finance.h"
 #include <string.h>
@@ -347,6 +348,62 @@ static GtkWidget *debts(void) {
     return c;
 }
 
+/* ---------------------------------------------------------------- despesas compartilhadas (Android 1.8) */
+
+static void new_shared(gpointer u) { (void)u; editor_shared(NULL); }
+static void shared_clicked(GtkButton *b, gpointer u) { (void)u; shared_sheet(g_object_get_data(G_OBJECT(b), "id")); }
+
+#define SHARED_SHOWN 6
+
+static GtkWidget *shared_card(void) {
+    const AppState *s = APP->state;
+    GtkWidget *c = card_box();
+    Cents pend, rec;
+    shared_totals(s, &pend, &rec);
+    g_autofree char *mp = app_money(pend), *mr = app_money(rec);
+    g_autofree char *sum = s->shared->len ? g_strdup_printf("Falta receber %s · recebido %s", mp, mr) : g_strdup("Dividir uma conta e ver quem já pagou");
+    w_add(c, money_head_c("payments", "teal", "Despesas compartilhadas", sum,
+                        w_button("Nova", "add", "fin-pill", new_shared, NULL, NULL)));
+    if (!s->shared->len) {
+        w_add(c, w_label_wrap("Pagou a conta do jantar ou do mercado para mais gente? Registre aqui a parte de cada um e marque quem já devolveu. "
+                              "Não mexe no saldo das contas.", "fin-muted caption"));
+        return c;
+    }
+    g_autoptr(GPtrArray) list = shared_sorted(s);
+    for (guint i = 0; i < MIN(list->len, (guint)SHARED_SHOWN); i++) {
+        const SharedExpense *x = list->pdata[i];
+        SharedSummary sm;
+        shared_summary(x, &sm);
+        SharedState st = shared_state(&sm);
+        GtkWidget *btn = gtk_button_new();
+        gtk_widget_add_css_class(btn, "fin-row");
+        gtk_widget_set_tooltip_text(btn, "Ver quem deve e registrar pagamentos");
+        GtkWidget *row = w_hbox(10);
+        GtkWidget *t = w_vbox(2);
+        gtk_widget_set_hexpand(t, TRUE);
+        GtkWidget *n = w_label(x->name, "heading");
+        gtk_label_set_ellipsize(GTK_LABEL(n), PANGO_ELLIPSIZE_END);
+        w_add(t, n);
+        char dt[11];
+        g_autofree char *sub = g_strdup_printf("%s · %u pessoas · %s", day_br(x->date, dt), x->people->len, shared_state_label(st));
+        w_add(t, w_label(sub, "fin-muted caption"));
+        w_add(row, t);
+        GtkWidget *mv = w_money(st == SHARED_SETTLED ? x->total : shared_pending(&sm), st == SHARED_SETTLED ? "fin-muted" : "fin-red heading");
+        gtk_widget_set_valign(mv, GTK_ALIGN_CENTER);
+        w_add(row, mv);
+        shared_summary_clear(&sm);
+        gtk_button_set_child(GTK_BUTTON(btn), row);
+        g_object_set_data_full(G_OBJECT(btn), "id", g_strdup(x->id), g_free);
+        g_signal_connect(btn, "clicked", G_CALLBACK(shared_clicked), NULL);
+        w_add(c, btn);
+    }
+    if (list->len > SHARED_SHOWN) {
+        g_autofree char *more = g_strdup_printf("Mostrando as %d mais recentes de %u.", SHARED_SHOWN, list->len);
+        w_add(c, w_label_wrap(more, "fin-muted caption"));
+    }
+    return c;
+}
+
 /* ---------------------------------------------------------------- simulador */
 
 static GtkWidget *simulate(void) {
@@ -514,19 +571,20 @@ void page_money_refresh(void) {
     GtkWidget *gl = feature_visible(s, FEATURE_GOALS) ? goals() : NULL;
     GtkWidget *sim = feature_visible(s, FEATURE_SIMULATOR) ? simulate() : NULL;
     GtkWidget *dbt = feature_visible(s, FEATURE_DEBTS) ? debts() : NULL;
+    GtkWidget *shr = feature_visible(s, FEATURE_SHARED) ? shared_card() : NULL;
     if (APP->layout == LAYOUT_NARROW) {
-        GtkWidget *all[] = {wal, lim, gl, dbt, sim, cat};
+        GtkWidget *all[] = {wal, lim, gl, dbt, shr, sim, cat};
         for (guint i = 0; i < G_N_ELEMENTS(all); i++) if (all[i]) w_add(body, all[i]);
         return;
     }
     /* recursos ocultos deixam buracos: os cartões que sobraram vão para a grade em ordem, sem lacunas */
-    if (!lim || !gl || !sim || dbt) {
+    if (!lim || !gl || !sim || dbt || shr) {
         GtkWidget *g = gtk_grid_new();
         gtk_grid_set_column_spacing(GTK_GRID(g), 18);
         gtk_grid_set_row_spacing(GTK_GRID(g), 18);
         gtk_grid_set_column_homogeneous(GTK_GRID(g), TRUE);
         int cols = APP->layout == LAYOUT_XWIDE ? 3 : 2, n = 0;
-        GtkWidget *small[] = {wal, gl, lim, dbt, sim};
+        GtkWidget *small[] = {wal, gl, lim, dbt, shr, sim};
         for (guint i = 0; i < G_N_ELEMENTS(small); i++) if (small[i]) { put(g, small[i], n % cols, n / cols, 1); n++; }
         put(g, cat, 0, (n + cols - 1) / cols, cols);
         w_add(body, g);

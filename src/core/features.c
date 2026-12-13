@@ -18,7 +18,7 @@ static const FeatureInfo INFO[FEATURE_COUNT] = {
     [FEATURE_RECURRING] = {"recorrencias", "Recorrências", "Contas e receitas que se repetem todo mês", PLANNING, TRUE},
     [FEATURE_DEBTS] = {"dividas", "Dívidas", "Empréstimos e financiamentos em Meu dinheiro", PLANNING, TRUE},
     [FEATURE_CARDS] = {"cartoes", "Cartões de crédito", "Cartões, faturas, limite e estorno", MONEY, TRUE},
-    [FEATURE_SHARED] = {"compartilhadas", "Despesas compartilhadas", "Dividir uma conta e ver quem já pagou", MONEY, FALSE},
+    [FEATURE_SHARED] = {"compartilhadas", "Despesas compartilhadas", "Dividir uma conta e ver quem já pagou", MONEY, TRUE},
     [FEATURE_ASSISTANT] = {"assistente", "Assistente", "Resumo do mês e dicas no Início", EXTRAS, TRUE},
     [FEATURE_CALENDAR] = {"calendario", "Calendário", "Ver os lançamentos por dia", EXTRAS, TRUE},
     [FEATURE_SIMULATOR] = {"simulador", "Simulador \"E se...?\"", "Testar uma compra antes de fazer", EXTRAS, TRUE},
@@ -61,7 +61,7 @@ char *feature_hide_warning(const AppState *s, Feature f, Day today) {
     case FEATURE_LIMITS:
         return s->limits->len ? g_strdup("Os limites cadastrados ficam guardados, mas os avisos de limite deixam de aparecer.") : NULL;
     case FEATURE_SHARED:
-        return s->shared_json[0] ? g_strdup("Suas despesas compartilhadas continuam guardadas; só saem da tela.") : NULL;
+        return s->shared->len ? g_strdup("Suas despesas compartilhadas continuam guardadas; só saem da tela.") : NULL;
     default:
         return NULL;
     }

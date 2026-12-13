@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "backup.h"
+#include "shared.h"
 #include <json-glib/json-glib.h>
 #include <math.h>
 #include <string.h>
@@ -173,6 +174,73 @@ static char *jnote(JsonNode *n) {
 static const char *const FEATURE_IDS[] = {
     "metas", "limites", "recorrencias", "dividas", "cartoes", "compartilhadas", "assistente", "calendario", "simulador", "rede",
 };
+static SharedExpense *read_shared(Ctx *c, JsonObject *o) {
+    if (!o) return NULL;
+    g_autofree char *name = jstr(mem(o, "name"), SHARED_NAME_MAX);
+    Cents total = jcents(mem(o, "total"));
+    Day date = jdate(mem(o, "date"));
+    JsonArray *pa = jarr(mem(o, "people"));
+    if (!*name || total <= 0 || date == DAY_NONE || !pa) return NULL;
+    g_autoptr(GHashTable) idmap = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    SharedExpense *e = shared_expense_new("", name, total, date, "", SPLIT_EQUAL);
+    Cents sum = 0;
+    for (guint i = 0; i < MIN(json_array_get_length(pa), (guint)SHARED_PEOPLE_MAX); i++) {
+        JsonObject *p = jobj(json_array_get_element(pa, i));
+        if (!p) { shared_expense_free(e); return NULL; }
+        g_autofree char *pn = jstr(mem(p, "name"), SHARED_PERSON_MAX);
+        Cents share = jcents(mem(p, "share"));
+        if (!*pn || share < 0) { shared_expense_free(e); return NULL; }
+        g_autofree char *raw = jstr(mem(p, "id"), 48);
+        g_autofree char *id = id_for(c, mem(p, "id"));
+        if (!g_hash_table_contains(idmap, raw)) g_hash_table_insert(idmap, g_strdup(raw), g_strdup(id));
+        g_ptr_array_add(e->people, shared_person_new(id, pn, share));
+        sum += share;
+    }
+    g_autofree char *payer_raw = jstr(mem(o, "payer"), 48);
+    const char *payer = g_hash_table_lookup(idmap, payer_raw);
+    if (e->people->len < 2 || sum != total || !payer) { shared_expense_free(e); return NULL; }
+    g_free(e->payer_id);
+    e->payer_id = g_strdup(payer);
+    g_free(e->id);
+    e->id = id_for(c, mem(o, "id"));
+    g_autofree char *split = jstr(mem(o, "split"), 10);
+    e->split = strcmp(split, "custom") == 0 ? SPLIT_CUSTOM : SPLIT_EQUAL;
+    g_free(e->note);
+    e->note = jstr(mem(o, "note"), SHARED_NOTE_MAX);
+    g_autofree char *rc = jsafe_id(mem(o, "receipt"));
+    if (*rc) {
+        g_free(e->receipt); e->receipt = g_strdup(rc);
+        g_free(e->receipt_type); e->receipt_type = jstr(mem(o, "receiptType"), 60);
+    }
+    /* quanto cada um ainda pode devolver */
+    g_autoptr(GHashTable) left = g_hash_table_new(g_str_hash, g_str_equal);
+    for (guint i = 0; i < e->people->len; i++) {
+        SharedPerson *p = e->people->pdata[i];
+        Cents *v = g_new(Cents, 1);
+        *v = strcmp(p->id, e->payer_id) == 0 ? 0 : p->share;
+        g_hash_table_insert(left, p->id, v);
+    }
+    JsonArray *pays = jarr(mem(o, "payments"));
+    for (guint i = 0; pays && i < MIN(json_array_get_length(pays), (guint)SHARED_PAYMENTS_MAX); i++) {
+        JsonObject *p = jobj(json_array_get_element(pays, i));
+        if (!p) continue;
+        g_autofree char *praw = jstr(mem(p, "person"), 48);
+        const char *pid = g_hash_table_lookup(idmap, praw);
+        Cents v = jcents(mem(p, "value"));
+        Day pd = jdate(mem(p, "date"));
+        Cents *max = pid ? g_hash_table_lookup(left, pid) : NULL;
+        if (!max || pd == DAY_NONE || v <= 0 || v > *max) continue;
+        *max -= v;
+        g_autofree char *id = id_for(c, mem(p, "id"));
+        g_ptr_array_add(e->payments, shared_payment_new(id, pid, v, pd));
+    }
+    GHashTableIter it;
+    gpointer k, v;
+    g_hash_table_iter_init(&it, left);
+    while (g_hash_table_iter_next(&it, &k, &v)) g_free(v);
+    return e;
+}
+
 static gboolean feature_known(const char *id) {
     for (guint i = 0; i < G_N_ELEMENTS(FEATURE_IDS); i++) if (strcmp(FEATURE_IDS[i], id) == 0) return TRUE;
     return FALSE;
@@ -392,21 +460,13 @@ static AppState *normalize(JsonNode *root, Dropped *d, gboolean enforce_limits, 
         if (id && !dup && feature_known(id)) g_ptr_array_add(s->hidden_features, g_strdup(id));
     }
 
-    /* Despesas compartilhadas: o Linux ainda não tem a tela delas, então guarda a lista como veio (só objetos,
-     * regravada pelo json-glib) para ela voltar inteira no próximo backup. */
+    /* Despesas compartilhadas (Android Backup.normalizeShared): descarta as que não têm nome, total, data, duas
+     * pessoas, quem pagou ou partes que somam o total; pagamentos só de quem deve e até a parte de cada um. */
     JsonArray *sh = jarr(mem(r, "shared"));
-    if (sh && json_array_get_length(sh) > 0) {
-        g_autoptr(JsonArray) keep = json_array_new();
-        for (guint i = 0; i < json_array_get_length(sh); i++) {
-            JsonNode *n = json_array_get_element(sh, i);
-            if (JSON_NODE_HOLDS_OBJECT(n)) json_array_add_element(keep, json_node_copy(n));
-        }
-        if (json_array_get_length(keep) > 0) {
-            g_autoptr(JsonNode) node = json_node_new(JSON_NODE_ARRAY);
-            json_node_set_array(node, keep);
-            g_free(s->shared_json);
-            s->shared_json = json_to_string(node, FALSE);
-        }
+    for (guint i = 0; sh && i < json_array_get_length(sh); i++) {
+        SharedExpense *e = read_shared(&c, jobj(json_array_get_element(sh, i)));
+        if (e) g_ptr_array_add(s->shared, e);
+        else dd.shared++;
     }
 
 #undef ACC_OF
@@ -571,8 +631,51 @@ char *backup_to_json(const AppState *s, const char *app_version) {
         for (guint i = 0; i < s->hidden_features->len; i++) { if (i) g_string_append_c(o, ','); js(o, s->hidden_features->pdata[i]); }
         g_string_append_c(o, ']');
     }
-    /* já é JSON válido: foi regravado pelo json-glib na leitura */
-    if (s->shared_json[0]) { jk(o, "shared", TRUE); g_string_append(o, s->shared_json); }
+    /* só aparece quando há despesas compartilhadas (o Finan+ web ignora o campo), na mesma ordem de chaves do Android */
+    if (s->shared->len > 0) {
+        jk(o, "shared", TRUE);
+        g_string_append_c(o, '[');
+        for (guint i = 0; i < s->shared->len; i++) {
+            const SharedExpense *e = s->shared->pdata[i];
+            if (i) g_string_append_c(o, ',');
+            g_string_append_c(o, '{');
+            jk(o, "id", FALSE); js(o, e->id);
+            jks(o, "name", e->name);
+            jkm(o, "total", e->total);
+            jks(o, "date", day_iso(e->date, b));
+            jks(o, "payer", e->payer_id);
+            jks(o, "split", e->split == SPLIT_CUSTOM ? "custom" : "equal");
+            jks(o, "note", e->note);
+            jk(o, "people", TRUE);
+            g_string_append_c(o, '[');
+            for (guint k = 0; k < e->people->len; k++) {
+                const SharedPerson *p = e->people->pdata[k];
+                if (k) g_string_append_c(o, ',');
+                g_string_append_c(o, '{');
+                jk(o, "id", FALSE); js(o, p->id);
+                jks(o, "name", p->name);
+                jkm(o, "share", p->share);
+                g_string_append_c(o, '}');
+            }
+            g_string_append(o, "]");
+            jk(o, "payments", TRUE);
+            g_string_append_c(o, '[');
+            for (guint k = 0; k < e->payments->len; k++) {
+                const SharedPayment *p = e->payments->pdata[k];
+                if (k) g_string_append_c(o, ',');
+                g_string_append_c(o, '{');
+                jk(o, "id", FALSE); js(o, p->id);
+                jks(o, "person", p->person_id);
+                jkm(o, "value", p->value);
+                jks(o, "date", day_iso(p->date, b));
+                g_string_append_c(o, '}');
+            }
+            g_string_append_c(o, ']');
+            if (e->receipt[0]) { jks(o, "receipt", e->receipt); jks(o, "receiptType", e->receipt_type); }
+            g_string_append_c(o, '}');
+        }
+        g_string_append_c(o, ']');
+    }
     g_string_append_printf(o, ",\"backupVersion\":%d", BACKUP_VERSION);
     if (app_version) {
         g_autoptr(GDateTime) now = g_date_time_new_now_utc();
