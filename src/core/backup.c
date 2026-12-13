@@ -150,6 +150,63 @@ static char *id_for(Ctx *c, JsonNode *n) {
 
 static gboolean too_many(JsonArray *a, guint max) { return a && json_array_get_length(a) > max; }
 
+/* Anotação limpa, como no Android (Tx.cleanNote) e no web: quebras do Windows viram \n, sem espaços nas pontas,
+ * até NOTE_MAX caracteres. */
+static char *jnote(JsonNode *n) {
+    if (!is_value(n, G_TYPE_STRING)) return g_strdup("");
+    const char *raw = json_node_get_string(n);
+    GString *g = g_string_new(NULL);
+    for (const char *p = raw; *p; p++) {
+        if (*p == '\r') { g_string_append_c(g, '\n'); if (p[1] == '\n') p++; }
+        else g_string_append_c(g, *p);
+    }
+    char *s = g_strstrip(g_string_free(g, FALSE));
+    if (g_utf8_strlen(s, -1) > NOTE_MAX) {
+        char *cut = g_utf8_substring(s, 0, NOTE_MAX);
+        g_free(s);
+        s = g_strchomp(cut);
+    }
+    return s;
+}
+
+/* recursos que podem ser ocultados (Android Features.kt); ids desconhecidos são ignorados */
+static const char *const FEATURE_IDS[] = {
+    "metas", "limites", "recorrencias", "dividas", "cartoes", "compartilhadas", "assistente", "calendario", "simulador", "rede",
+};
+static gboolean feature_known(const char *id) {
+    for (guint i = 0; i < G_N_ELEMENTS(FEATURE_IDS); i++) if (strcmp(FEATURE_IDS[i], id) == 0) return TRUE;
+    return FALSE;
+}
+
+/* Transferência só vale como par: dois lados realizados, de contas diferentes, mesmo valor e dia, uma entrada e uma
+ * saída (Android Transfers.sanitize). Um lado sozinho ou um par que não combina vira receita ou despesa comum. */
+static void sanitize_transfers(GPtrArray *txs) {
+    GHashTable *groups = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, (GDestroyNotify)g_ptr_array_unref);
+    for (guint i = 0; i < txs->len; i++) {
+        Tx *t = txs->pdata[i];
+        if (!tx_is_transfer(t)) continue;
+        GPtrArray *g = g_hash_table_lookup(groups, t->transfer_id);
+        if (!g) { g = g_ptr_array_new(); g_hash_table_insert(groups, t->transfer_id, g); }
+        g_ptr_array_add(g, t);
+    }
+    GPtrArray *bad = g_ptr_array_new();
+    GHashTableIter it;
+    gpointer key, val;
+    g_hash_table_iter_init(&it, groups);
+    while (g_hash_table_iter_next(&it, &key, &val)) {
+        GPtrArray *g = val;
+        Tx *a = g->len == 2 ? g->pdata[0] : NULL, *b = g->len == 2 ? g->pdata[1] : NULL;
+        gboolean ok = a && b && a->kind != b->kind && a->value == b->value && a->date == b->date
+            && strcmp(a->account_id, b->account_id) != 0 && a->paid && b->paid
+            && !tx_is_card(a) && !tx_is_card(b) && !tx_is_payment(a) && !tx_is_payment(b) && !tx_is_goal(a) && !tx_is_goal(b);
+        if (!ok) for (guint i = 0; i < g->len; i++) g_ptr_array_add(bad, g->pdata[i]);
+    }
+    /* limpa depois de percorrer: as chaves da tabela apontam para os próprios ids */
+    g_hash_table_unref(groups);
+    for (guint i = 0; i < bad->len; i++) tx_set_str(&((Tx *)bad->pdata[i])->transfer_id, "");
+    g_ptr_array_unref(bad);
+}
+
 static AppState *normalize(JsonNode *root, Dropped *d, gboolean enforce_limits, GError **error) {
     JsonObject *r = jobj(root);
     if (!r) { g_set_error(error, BACKUP_ERROR, 1, "Formato inválido"); return NULL; }
@@ -160,6 +217,7 @@ static AppState *normalize(JsonNode *root, Dropped *d, gboolean enforce_limits, 
         const char *what = too_many(raw_txs, LIMIT_TXS) ? "lançamentos" : too_many(jarr(mem(r, "accounts")), LIMIT_ACCOUNTS) ? "contas"
             : too_many(jarr(mem(r, "cards")), LIMIT_CARDS) ? "cartões" : too_many(jarr(mem(r, "recurring")), LIMIT_RECURRING) ? "recorrências"
             : too_many(jarr(mem(r, "goals")), LIMIT_GOALS) ? "metas"
+            : too_many(jarr(mem(r, "shared")), LIMIT_SHARED) ? "despesas compartilhadas"
             : (too_many(jarr(mem(jobj(mem(r, "cats")), "expense")), LIMIT_CATEGORIES) || too_many(jarr(mem(jobj(mem(r, "cats")), "income")), LIMIT_CATEGORIES)) ? "categorias" : NULL;
         if (what) { g_set_error(error, BACKUP_ERROR, 8, "Muitas %s no backup", what); return NULL; }
     }
@@ -244,10 +302,16 @@ static AppState *normalize(JsonNode *root, Dropped *d, gboolean enforce_limits, 
         gboolean kind_ok = is_value(kn, G_TYPE_STRING) && kind_parse(json_node_get_string(kn), &kind);
         Cents value = jcents(mem(o, "value"));
         Day date = jdate(mem(o, "date"));
-        if (!o || !kind_ok || value <= 0 || date == DAY_NONE) { dd.txs++; continue; }
+        if (!o || !kind_ok || value == 0 || date == DAY_NONE) { dd.txs++; continue; }
         g_autofree char *card_id = kind == KIND_EXPENSE ? CARD_OF(mem(o, "cardId")) : g_strdup("");
-        g_autofree char *card_pay = (kind == KIND_EXPENSE && !*card_id) ? CARD_OF(mem(o, "cardPayment")) : g_strdup("");
         JsonObject *parcel = jobj(mem(o, "parcel"));
+        /* valor negativo só existe como estorno no cartão (Android 1.14): despesa num cartão que existe, sem parcela */
+        if (value < 0 && (!*card_id || mem(o, "parcel"))) { dd.txs++; continue; }
+        g_autofree char *card_pay = (kind == KIND_EXPENSE && !*card_id) ? CARD_OF(mem(o, "cardPayment")) : g_strdup("");
+        /* reserva para meta: nunca no cartão nem junto com pagamento de fatura; transferência: nunca no cartão,
+         * em fatura ou meta. As duas são sempre realizadas. */
+        g_autofree char *goal_id = (!*card_id && !*card_pay) ? jsafe_id(mem(o, "goalId")) : g_strdup("");
+        g_autofree char *transfer_id = (!*card_id && !*card_pay && !*goal_id) ? jsafe_id(mem(o, "transferId")) : g_strdup("");
         int ptotal = parcel ? jint_in(mem(parcel, "total"), 1, 120, 0) : 0;
         int pn = parcel ? jint_in(mem(parcel, "n"), 1, 120, 0) : 0;
         gboolean pok = ptotal > 0 && pn >= 1 && pn <= ptotal;
@@ -255,12 +319,17 @@ static AppState *normalize(JsonNode *root, Dropped *d, gboolean enforce_limits, 
         g_autofree char *desc = jstr(mem(o, "desc"), 200);
         g_autofree char *cat = jstr(mem(o, "category"), 40);
         g_autofree char *acc = ACC_OF(mem(o, "accountId"));
-        gboolean paid = *card_id ? TRUE : !jis_false(mem(o, "paid"));
+        gboolean paid = (*card_id || *goal_id || *transfer_id) ? TRUE : !jis_false(mem(o, "paid"));
         Tx *t = tx_new(id, kind, value, date, *desc ? desc : "Sem descrição",
-                       *cat ? cat : (*card_pay ? CARD_PAYMENT_CAT : "Outros"), paid, acc, card_id);
+                       *cat ? cat : (*card_pay ? CARD_PAYMENT_CAT : *goal_id ? GOAL_CAT : *transfer_id ? TRANSFER_CAT : "Outros"),
+                       paid, acc, card_id);
         tx_set_str(&t->card_payment, card_pay);
-        /* data prevista: só em lançamento realizado de conta (não cartão nem pagamento de fatura) */
-        if (paid && !*card_id && !*card_pay) t->scheduled_date = jdate(mem(o, "scheduledDate"));
+        tx_set_str(&t->goal_id, goal_id);
+        tx_set_str(&t->transfer_id, transfer_id);
+        g_autofree char *note = jnote(mem(o, "note"));
+        tx_set_str(&t->note, note);
+        /* data prevista: só em lançamento realizado de conta (não cartão, fatura, meta nem transferência) */
+        if (paid && !*card_id && !*card_pay && !*goal_id && !*transfer_id) t->scheduled_date = jdate(mem(o, "scheduledDate"));
         g_autofree char *rid = jsafe_id(mem(o, "recurringId"));
         g_autofree char *gid = jsafe_id(mem(o, "groupId"));
         tx_set_str(&t->recurring_id, rid);
@@ -269,6 +338,8 @@ static AppState *normalize(JsonNode *root, Dropped *d, gboolean enforce_limits, 
         t->parcel_total = pok ? ptotal : 0;
         g_ptr_array_add(s->txs, t);
     }
+
+    sanitize_transfers(s->txs);
 
     /* metas */
     JsonArray *goals = jarr(mem(r, "goals"));
@@ -310,6 +381,33 @@ static AppState *normalize(JsonNode *root, Dropped *d, gboolean enforce_limits, 
     s->privacy = jis_true(mem(r, "privacy"));
     JsonNode *th = mem(r, "theme");
     s->theme = theme_parse(is_value(th, G_TYPE_STRING) ? json_node_get_string(th) : NULL);
+
+    /* recursos ocultos: só os ids conhecidos, sem repetir */
+    JsonArray *hid = jarr(mem(r, "hiddenFeatures"));
+    for (guint i = 0; hid && i < json_array_get_length(hid); i++) {
+        JsonNode *n = json_array_get_element(hid, i);
+        const char *id = is_value(n, G_TYPE_STRING) ? json_node_get_string(n) : NULL;
+        gboolean dup = FALSE;
+        for (guint k = 0; id && k < s->hidden_features->len; k++) if (strcmp(s->hidden_features->pdata[k], id) == 0) dup = TRUE;
+        if (id && !dup && feature_known(id)) g_ptr_array_add(s->hidden_features, g_strdup(id));
+    }
+
+    /* Despesas compartilhadas: o Linux ainda não tem a tela delas, então guarda a lista como veio (só objetos,
+     * regravada pelo json-glib) para ela voltar inteira no próximo backup. */
+    JsonArray *sh = jarr(mem(r, "shared"));
+    if (sh && json_array_get_length(sh) > 0) {
+        g_autoptr(JsonArray) keep = json_array_new();
+        for (guint i = 0; i < json_array_get_length(sh); i++) {
+            JsonNode *n = json_array_get_element(sh, i);
+            if (JSON_NODE_HOLDS_OBJECT(n)) json_array_add_element(keep, json_node_copy(n));
+        }
+        if (json_array_get_length(keep) > 0) {
+            g_autoptr(JsonNode) node = json_node_new(JSON_NODE_ARRAY);
+            json_node_set_array(node, keep);
+            g_free(s->shared_json);
+            s->shared_json = json_to_string(node, FALSE);
+        }
+    }
 
 #undef ACC_OF
 #undef CARD_OF
@@ -398,6 +496,9 @@ char *backup_to_json(const AppState *s, const char *app_version) {
         if (t->group_id[0]) jks(o, "groupId", t->group_id);
         if (t->parcel_total > 0) g_string_append_printf(o, ",\"parcel\":{\"n\":%d,\"total\":%d}", t->parcel_n, t->parcel_total);
         if (t->scheduled_date != DAY_NONE) jks(o, "scheduledDate", day_iso(t->scheduled_date, b));
+        if (t->goal_id[0]) jks(o, "goalId", t->goal_id);
+        if (t->transfer_id[0]) jks(o, "transferId", t->transfer_id);
+        if (t->note[0]) jks(o, "note", t->note);
         g_string_append_c(o, '}');
     }
     g_string_append(o, "],\"goals\":[");
@@ -464,6 +565,14 @@ char *backup_to_json(const AppState *s, const char *app_version) {
     }
     g_string_append_printf(o, "},\"privacy\":%s,\"autoLock\":%d", s->privacy ? "true" : "false", s->auto_lock);
     jks(o, "theme", theme_json(s->theme));
+    if (s->hidden_features->len > 0) {
+        jk(o, "hiddenFeatures", TRUE);
+        g_string_append_c(o, '[');
+        for (guint i = 0; i < s->hidden_features->len; i++) { if (i) g_string_append_c(o, ','); js(o, s->hidden_features->pdata[i]); }
+        g_string_append_c(o, ']');
+    }
+    /* já é JSON válido: foi regravado pelo json-glib na leitura */
+    if (s->shared_json[0]) { jk(o, "shared", TRUE); g_string_append(o, s->shared_json); }
     g_string_append_printf(o, ",\"backupVersion\":%d", BACKUP_VERSION);
     if (app_version) {
         g_autoptr(GDateTime) now = g_date_time_new_now_utc();

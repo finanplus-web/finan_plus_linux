@@ -44,7 +44,8 @@ Ym ops_resumed_last(Ym last, Day today);
 
 gboolean ops_save_goal(AppState *s, const char *id, const char *name, const char *target, const char *move,
                        Day deadline, const char *monthly, OpErr *err);
-void ops_delete_goal(AppState *s, const char *id);
+void ops_delete_goal(AppState *s, const char *id, Day today);
+Cents ops_goal_from_accounts(const AppState *s, const char *id);
 
 gboolean ops_save_account(AppState *s, const char *id, const char *name, const char *initial, OpErr *err);
 /* com check_only, só verifica se pode excluir */

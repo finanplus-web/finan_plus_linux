@@ -1,5 +1,28 @@
 # Changelog — Finan+ para Linux
 
+## Não lançado — Backup em dia com o Android 1.19
+
+O backup do Android (e do Finan+ web) passou a trazer dados que o Linux não conhecia. Restaurar um desses backups aqui deixava os totais errados, e o backup feito aqui depois perdia esses dados. Agora eles são lidos, entram certo nas contas e voltam iguais no próximo backup.
+
+### Para quem usa
+
+- **Transferência entre contas** e **reserva para meta** mexem no saldo das contas, mas não contam como receita nem despesa (antes, uma transferência aparecia como receita e como despesa, e o que foi guardado numa meta aparecia como gasto). Na lista, aparecem como "Transferência", "Guardado na meta" ou "Retirado da meta".
+- **Estorno no cartão** (crédito na fatura) não é mais descartado: ele abate a fatura e o gasto da categoria, e o crédito que sobra passa para a fatura seguinte, como no Android.
+- **Anotações**, **despesas compartilhadas** e **recursos ocultos** feitos no Android ou no web são guardados e voltam no backup. As telas deles chegam nas próximas versões.
+- Excluir um lado de uma transferência exclui os dois. Excluir uma meta devolve o que foi guardado para a conta do último depósito ("Meta excluída › nome"), como no Android.
+- Transferências, reservas para metas e estornos ainda não são editados no Linux: o app avisa e sugere excluir e lançar de novo, ou editar no Android ou no web.
+
+### Por dentro
+
+| Arquivo | Mudança |
+|---|---|
+| `src/core/model.h`, `model.c` | `Tx`: `goal_id`, `transfer_id`, `note`; `tx_is_payment`, `tx_is_goal`, `tx_is_transfer`, `tx_is_refund`; `tx_is_flow` sem fatura, meta e transferência. `AppState`: `shared_json` e `hidden_features` |
+| `src/core/backup.c` | Lê e grava `goalId`, `transferId`, `note`, estorno (valor negativo só em despesa de cartão sem parcela), `hiddenFeatures` (só ids conhecidos) e `shared` (guardado como veio); transferência só vale como par, como no Android |
+| `src/core/finance.c` | Fatura: crédito de estorno passa para a fatura seguinte |
+| `src/core/ops.c`, `ops.h` | Excluir transferência leva os dois lados; `ops_delete_goal` devolve o guardado; `ops_goal_from_accounts`; editar transferência, meta ou estorno é recusado |
+| `src/ui/page_moves.c`, `editors.c`, `pdf_render.c` | Rótulos de transferência, meta e estorno; o editor só trata como pagamento de fatura o que é pagamento de fatura |
+| `tests/test_core.c` | `/backup/android-119-fields`, `/backup/transfer-refund-rules`, `/ops/transfer-goal-delete` |
+
 ## 1.4.0 — Visual novo para telas largas (26/11/2026)
 
 A janela passa a usar a tela inteira, com o mesmo estilo do Finan+ (cabeçalho, barra lateral, fundo em degradê e cartões arredondados). Antes, cada tela ficava presa numa faixa de até 1.200–1.500 px no meio, e blocos sem dados sumiam, deixando a tela vazia.

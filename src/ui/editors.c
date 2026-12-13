@@ -416,7 +416,7 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     Tx *tx = id ? app_tx(s, id) : NULL;
     TxEd *e = g_new0(TxEd, 1);
     e->id = tx ? g_strdup(tx->id) : NULL;
-    e->payment = tx && !tx_is_flow(tx);
+    e->payment = tx && tx_is_payment(tx);
     e->kind = tx ? tx->kind : kind;
     e->is_new = tx == NULL;
     Frame *f = frame_new(tx ? "Editar lançamento" : "Novo lançamento", "", "Salvar");
@@ -576,7 +576,7 @@ static void goal_save(GtkButton *b, GoalEd *e) {
     apply(e->f, ok, &err, e->id ? "Meta atualizada" : "Meta criada");
 }
 
-static void goal_del(gpointer p) { DelCtx *d = p; ops_delete_goal(APP->state, d->id); app_commit(); frame_close(d->f); app_toast("Meta excluída"); }
+static void goal_del(gpointer p) { DelCtx *d = p; ops_delete_goal(APP->state, d->id, APP->today); app_commit(); frame_close(d->f); app_toast("Meta excluída"); }
 
 static void goal_delete(GtkButton *b, GoalEd *e) {
     (void)b;

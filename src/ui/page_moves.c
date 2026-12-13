@@ -50,7 +50,10 @@ const char *tx_status(const Tx *t, gboolean *late) {
     if (late) *late = FALSE;
     /* situação por escrito (1.6.0, como no Android) */
     if (tx_is_projected(t)) return "Prevista · recorrência";
-    if (!tx_is_flow(t)) return "Pag. fatura";
+    if (tx_is_payment(t)) return "Pag. fatura";
+    if (tx_is_transfer(t)) return "Transferência";
+    if (tx_is_goal(t)) return t->kind == KIND_EXPENSE ? "Guardado na meta" : "Retirado da meta";
+    if (tx_is_refund(t)) return "Estorno no cartão";
     if (tx_is_card(t)) return "No cartão";
     if (t->paid) return t->kind == KIND_INCOME ? "Recebida" : "Paga";
     if (t->date < APP->today) { if (late) *late = TRUE; return t->kind == KIND_INCOME ? "Vencida · a receber" : "Vencida · a pagar"; }
@@ -130,8 +133,9 @@ GtkWidget *tx_row_full(const Tx *t, gboolean with_date) {
         gtk_widget_set_size_request(sl, 130, -1);
         w_add(row, sl);
     }
-    g_autofree char *v = app_money(t->value);
-    g_autofree char *vs = g_strdup_printf("%s %s", t->kind == KIND_EXPENSE ? "−" : "+", v);
+    /* estorno: valor negativo numa despesa do cartão, mostrado como crédito (+) */
+    g_autofree char *v = app_money(tx_is_refund(t) ? -t->value : t->value);
+    g_autofree char *vs = g_strdup_printf("%s %s", t->kind == KIND_EXPENSE && !tx_is_refund(t) ? "−" : "+", v);
     GtkWidget *vl = w_label(vs, !tx_is_flow(t) ? "fin-money fin-muted" : t->kind == KIND_EXPENSE ? "fin-money fin-red" : "fin-money fin-green");
     gtk_label_set_xalign(GTK_LABEL(vl), 1);
     gtk_widget_set_size_request(vl, wide ? 140 : 110, -1);
