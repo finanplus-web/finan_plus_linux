@@ -257,6 +257,62 @@ static void test_ops_transfer_and_goal_delete(void) {
     g_assert_cmpstr(back->account_id, ==, "main");
 }
 
+static void test_ops_transfer_refund_note_goal(void) {
+    g_autoptr(AppState) s = app_state_new();
+    OpErr err = {0};
+    Day today = day_from_ymd(2026, 12, 13);
+    /* transferência pede duas contas */
+    g_assert_false(ops_save_transfer(s, NULL, "main", "main", "10", today, "", today, &err));
+    g_assert_true(ops_save_account(s, NULL, "Poupança", "0", &err));
+    const char *poup = ((Account *)s->accounts->pdata[1])->id;
+    g_assert_false(ops_save_transfer(s, NULL, "main", poup, "10", today + 1, "", today, &err)); /* futuro */
+    g_assert_false(ops_save_transfer(s, NULL, "main", "main", "10", today, "", today, &err));    /* mesma conta */
+    g_assert_true(ops_save_transfer(s, NULL, "main", poup, "250,00", today, "", today, &err));
+    g_assert_cmpuint(s->txs->len, ==, 2);
+    Tx *a = s->txs->pdata[0];
+    Tx *out, *into;
+    g_assert_true(ops_transfer_legs(s, a->transfer_id, &out, &into));
+    g_assert_cmpstr(out->account_id, ==, "main");
+    g_assert_cmpstr(into->account_id, ==, poup);
+    g_assert_cmpstr(out->desc, ==, "Transferência");
+    g_assert_cmpint(current_balance(s), ==, 0);
+    g_assert_cmpint(account_balance(s, app_account(s, poup)), ==, 25000);
+    g_autofree char *tid = g_strdup(a->transfer_id);
+    g_assert_true(ops_save_transfer(s, tid, poup, "main", "100", today, "Volta", today, &err));
+    g_assert_cmpint(account_balance(s, app_account(s, poup)), ==, -10000);
+    g_assert_cmpstr(out->desc, ==, "Volta");
+
+    /* estorno só no cartão, sem parcelas; gravado negativo; anotação limpa */
+    g_assert_true(ops_save_card(s, NULL, "Nu", "1000", "28", "5", &err));
+    const char *nu = ((Card *)s->cards->pdata[0])->id;
+    TxDraft r = {.kind = KIND_EXPENSE, .value = "30", .date = today, .account_id = "main", .card_id = "", .reps = 1, .refund = TRUE};
+    g_assert_false(ops_save_tx(s, NULL, &r, today, &err));
+    r.card_id = nu;
+    r.reps = 2;
+    g_assert_false(ops_save_tx(s, NULL, &r, today, &err));
+    r.reps = 1;
+    r.note = "  devolução\r\nda loja  ";
+    g_assert_true(ops_save_tx(s, NULL, &r, today, &err));
+    Tx *rf = s->txs->pdata[s->txs->len - 1];
+    g_assert_true(tx_is_refund(rf));
+    g_assert_cmpint(rf->value, ==, -3000);
+    g_assert_cmpstr(rf->note, ==, "devolução\nda loja");
+
+    /* meta tirando da conta: o guardado sai da conta sem virar despesa; retirada volta */
+    g_assert_true(ops_save_goal(s, NULL, "Viagem", "1000", "", DAY_NONE, "", &err));
+    const char *gid = ((Goal *)s->goals->pdata[0])->id;
+    Cents before = current_balance(s);
+    g_assert_true(ops_save_goal_ex(s, gid, "Viagem", "1000", "200", DAY_NONE, "", TRUE, "main", today, &err));
+    g_assert_cmpint(current_balance(s), ==, before - 20000);
+    g_assert_cmpint(app_goal(s, gid)->saved, ==, 20000);
+    Tx *gt = s->txs->pdata[s->txs->len - 1];
+    g_assert_cmpstr(gt->goal_id, ==, gid);
+    g_assert_false(tx_is_flow(gt));
+    g_assert_true(ops_save_goal_ex(s, gid, "Viagem", "1000", "-500", DAY_NONE, "", TRUE, "main", today, &err));
+    g_assert_cmpint(app_goal(s, gid)->saved, ==, 0);
+    g_assert_cmpint(current_balance(s), ==, before); /* só volta o que foi guardado */
+}
+
 static void test_backup_rejects_without_txs(void) {
     const char *raw[] = {"null", "{}", "{\"txs\":\"x\"}", "[]"};
     for (guint i = 0; i < G_N_ELEMENTS(raw); i++) {
@@ -1374,6 +1430,7 @@ int main(int argc, char **argv) {
     g_test_add_func("/backup/android-119-fields", test_backup_android_119_fields);
     g_test_add_func("/backup/transfer-refund-rules", test_backup_transfer_and_refund_rules);
     g_test_add_func("/ops/transfer-goal-delete", test_ops_transfer_and_goal_delete);
+    g_test_add_func("/ops/transfer-refund-note-goal", test_ops_transfer_refund_note_goal);
     g_test_add_func("/report/totals", test_report_totals);
     g_test_add_func("/report/previous-period", test_report_previous_period);
     g_test_add_func("/report/categories", test_report_categories);

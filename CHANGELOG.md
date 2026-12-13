@@ -1,5 +1,23 @@
 # Changelog — Finan+ para Linux
 
+## Não lançado — Transferência, reserva para metas, estorno e anotações
+
+### Para quem usa
+
+- **Transferir entre contas** (Meu dinheiro › Contas e cartões, com duas contas ou mais): sai de uma conta e entra na outra, mesmo valor e dia, sem contar como receita nem despesa. Clicar numa transferência na lista abre o editor dela, que muda os dois lados juntos ou exclui os dois.
+- **Guardar numa meta tirando da conta**: no editor da meta, "Guardar ou retirar agora" com **Tirar da conta** ligado faz o valor sair do saldo da conta escolhida (ou voltar para ela, ao retirar), sem virar despesa. Clicar numa reserva na lista abre a meta.
+- **Estorno no cartão**: numa despesa no cartão, a opção **Estorno (crédito na fatura)** grava o valor devolvido pela loja, que abate a fatura e o gasto da categoria. Sem parcelas nem repetição.
+- **Anotação** em cada lançamento (em "Mais opções"): um lembrete só seu, fora de qualquer cálculo, o mesmo campo do Android e do web.
+
+### Por dentro
+
+| Arquivo | Mudança |
+|---|---|
+| `src/core/ops.c`, `ops.h` | `ops_save_transfer`, `ops_transfer_legs`, `ops_save_goal_ex` (reserva para meta), `TxDraft.refund` e `TxDraft.note` |
+| `src/ui/editors.c`, `pages.h` | `editor_transfer`; estorno e anotação no editor de lançamento; "Tirar da conta" no editor da meta |
+| `src/ui/page_money.c` | Botão **Transferir** |
+| `tests/test_core.c` | `/ops/transfer-refund-note-goal` |
+
 ## Não lançado — Backup em dia com o Android 1.19
 
 O backup do Android (e do Finan+ web) passou a trazer dados que o Linux não conhecia. Restaurar um desses backups aqui deixava os totais errados, e o backup feito aqui depois perdia esses dados. Agora eles são lidos, entram certo nas contas e voltam iguais no próximo backup.

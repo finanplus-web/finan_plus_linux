@@ -62,6 +62,18 @@ static gboolean parse_int(const char *s, int *out) {
     return TRUE;
 }
 
+/* Anotação limpa (Android Tx.cleanNote): quebras do Windows viram \n, sem espaços nas pontas, até NOTE_MAX caracteres. */
+static char *clean_note(const char *raw) {
+    GString *g = g_string_new(NULL);
+    for (const char *p = raw; *p; p++) {
+        if (*p == '\r') { g_string_append_c(g, '\n'); if (p[1] == '\n') p++; }
+        else g_string_append_c(g, *p);
+    }
+    char *s = g_strstrip(g_string_free(g, FALSE));
+    if (g_utf8_strlen(s, -1) > NOTE_MAX) { char *cut = g_utf8_substring(s, 0, NOTE_MAX); g_free(s); s = g_strchomp(cut); }
+    return s;
+}
+
 /* ------------------------------------------------------------------ lançamentos */
 
 gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day today, OpErr *err) {
@@ -70,6 +82,13 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
     gboolean card = d->kind == KIND_EXPENSE && d->card_id && d->card_id[0];
     if (!value_ok || value <= 0) return fail(err, "Valor inválido", "Informe um valor maior que zero. Ex.: 59,90");
     if (d->date == DAY_NONE) return fail(err, "Data inválida", "Informe uma data válida.");
+    if (d->refund && !card)
+        return fail(err, "Estorno no cartão", "O estorno é um valor devolvido na fatura: escolha o cartão em \"Pagar com\".");
+    if (d->refund && (d->reps > 1 || d->recurring))
+        return fail(err, "Estorno no cartão", "Estorno não tem parcelas nem repetição. Lance cada estorno no dia em que ele apareceu na fatura.");
+    /* estorno: valor negativo na fatura (abate as compras do cartão e o gasto da categoria) */
+    if (d->refund) value = -value;
+    g_autofree char *note = d->note ? clean_note(d->note) : NULL;
     if (card && !app_card(s, d->card_id)) return fail(err, "Sem cartão", "Cadastre um cartão em Meu dinheiro antes de lançar no cartão.");
     const char *account_id = app_account(s, d->account_id) ? d->account_id : ((Account *)s->accounts->pdata[0])->id;
     const char *category = blank(d->category) ? app_first_category(s, d->kind) : d->category;
@@ -82,13 +101,11 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
     if (edit_id) {
         Tx *t = app_tx(s, edit_id);
         if (!t) return fail(err, REVISE, "Lançamento não encontrado.");
-        /* transferência, reserva para meta e estorno vêm do app Android ou do web: o editor daqui ainda não sabe
-         * mexer neles sem desfazer o par ou o crédito na fatura */
-        if (tx_is_transfer(t) || tx_is_goal(t) || tx_is_refund(t))
-            return fail(err, "Ainda não dá para editar aqui",
-                        "Transferências, reservas para metas e estornos ainda não são editados no Linux. "
-                        "Exclua e lance de novo, ou edite no Finan+ Android ou web.");
-        if (!money_room(s, t->value, value, err)) return FALSE;
+        /* transferência e reserva para meta têm editor próprio (o par e a meta precisam mudar juntos) */
+        if (tx_is_transfer(t) || tx_is_goal(t))
+            return fail(err, REVISE, "Transferências e reservas para metas são editadas no próprio editor delas.");
+        if (note) tx_set_str(&t->note, note);
+        if (!money_room(s, ABS(t->value), ABS(value), err)) return FALSE;
         g_autofree char *acc = g_strdup(account_id), *cat = g_strdup(category), *cid = g_strdup(card_id);
         tx_set_str(&t->desc, desc);
         t->value = value;
@@ -121,7 +138,7 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
     if (d->recurring) after.recurring++;
     if (!room(s, after, err)) return FALSE;
     Cents added = 0;
-    for (int i = 0; i < n; i++) added += n > 1 ? values[i] : value;
+    for (int i = 0; i < n; i++) added += n > 1 ? values[i] : ABS(value);
     if (!money_room(s, 0, added + (d->recurring ? value : 0), err)) return FALSE;
     Day entry_date, sched;
     tx_dates(NULL, d->date, paid, card, today, &entry_date, &sched);
@@ -146,6 +163,7 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
         g_autofree char *id = ids_new();
         Tx *t = tx_new(id, d->kind, value, entry_date, desc, category, paid, account_id, card_id);
         t->scheduled_date = sched;
+        if (note) tx_set_str(&t->note, note);
         g_ptr_array_add(s->txs, t);
     }
     if (d->recurring) {
@@ -204,6 +222,11 @@ void ops_toggle_paid(AppState *s, const char *id, Day today) {
 
 gboolean ops_save_goal(AppState *s, const char *id, const char *name, const char *target, const char *move,
                        Day deadline, const char *monthly, OpErr *err) {
+    return ops_save_goal_ex(s, id, name, target, move, deadline, monthly, FALSE, NULL, DAY_NONE, err);
+}
+
+gboolean ops_save_goal_ex(AppState *s, const char *id, const char *name, const char *target, const char *move,
+                          Day deadline, const char *monthly, gboolean from_account, const char *account_id, Day today, OpErr *err) {
     g_autofree char *n = str_clean(name, 60);
     Cents t = 0, m = 0, mv = 0;
     gboolean t_ok = money_parse(target, &t);
@@ -228,7 +251,65 @@ gboolean ops_save_goal(AppState *s, const char *id, const char *name, const char
     g->target = t;
     g->deadline = deadline;
     g->monthly = m;
+    /* o que mudou de fato (uma retirada maior que o guardado para no zero) */
+    Cents moved = saved - g->saved;
     g->saved = saved;
+    if (!from_account || moved == 0 || today == DAY_NONE) return TRUE;
+    const char *acc = app_account(s, account_id) ? account_id : ((Account *)s->accounts->pdata[0])->id;
+    g_autofree char *nid = ids_new();
+    g_autofree char *full = g_strdup_printf("%s › %s", moved > 0 ? "Meta" : "Retirada da meta", g->name);
+    g_autofree char *desc = str_clean(full, 200);
+    Tx *gt = tx_new(nid, moved > 0 ? KIND_EXPENSE : KIND_INCOME, ABS(moved), today, desc, GOAL_CAT, TRUE, acc, "");
+    tx_set_str(&gt->goal_id, g->id);
+    g_ptr_array_add(s->txs, gt);
+    return TRUE;
+}
+
+/* ------------------------------------------------------------------ transferências */
+
+gboolean ops_transfer_legs(const AppState *s, const char *transfer_id, Tx **out, Tx **into) {
+    *out = *into = NULL;
+    if (!transfer_id || !*transfer_id) return FALSE;
+    for (guint i = 0; i < s->txs->len; i++) {
+        Tx *t = s->txs->pdata[i];
+        if (strcmp(t->transfer_id, transfer_id) != 0) continue;
+        if (t->kind == KIND_EXPENSE) *out = t; else *into = t;
+    }
+    return *out && *into;
+}
+
+gboolean ops_save_transfer(AppState *s, const char *transfer_id, const char *from_id, const char *to_id, const char *value,
+                           Day date, const char *desc, Day today, OpErr *err) {
+    if (s->accounts->len < 2) return fail(err, "Uma conta só", "Cadastre outra conta em Meu dinheiro para transferir entre elas.");
+    Cents v = 0;
+    if (!money_parse(value, &v) || v <= 0) return fail(err, "Valor inválido", "Informe um valor maior que zero. Ex.: 250,00");
+    if (date == DAY_NONE) return fail(err, "Data inválida", "Informe uma data válida.");
+    if (date > today) return fail(err, "Data no futuro", "A transferência entra no saldo na hora. Lance no dia em que ela acontecer.");
+    if (!app_account(s, from_id) || !app_account(s, to_id)) return fail(err, "Conta não encontrada", "Escolha a conta de origem e a de destino.");
+    if (strcmp(from_id, to_id) == 0) return fail(err, "Mesma conta", "A conta de origem e a de destino precisam ser diferentes.");
+    g_autofree char *d0 = str_clean(desc, 200);
+    const char *text = *d0 ? d0 : TRANSFER_CAT;
+    g_autofree char *from = g_strdup(from_id), *to = g_strdup(to_id);
+    if (transfer_id) {
+        Tx *out, *into;
+        if (!ops_transfer_legs(s, transfer_id, &out, &into)) return fail(err, REVISE, "Transferência não encontrada.");
+        if (!money_room(s, out->value + into->value, v + v, err)) return FALSE;
+        Tx *legs[2] = {out, into};
+        for (int i = 0; i < 2; i++) { legs[i]->value = v; legs[i]->date = date; tx_set_str(&legs[i]->desc, text); }
+        tx_set_str(&out->account_id, from);
+        tx_set_str(&into->account_id, to);
+        return TRUE;
+    }
+    AppCounts after = app_counts(s);
+    after.txs += 2;
+    if (!room(s, after, err) || !money_room(s, 0, v + v, err)) return FALSE;
+    g_autofree char *tid = ids_new();
+    for (int i = 0; i < 2; i++) {
+        g_autofree char *id = ids_new();
+        Tx *t = tx_new(id, i == 0 ? KIND_EXPENSE : KIND_INCOME, v, date, text, TRANSFER_CAT, TRUE, i == 0 ? from : to, "");
+        tx_set_str(&t->transfer_id, tid);
+        g_ptr_array_add(s->txs, t);
+    }
     return TRUE;
 }
 
