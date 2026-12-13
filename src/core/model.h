@@ -71,9 +71,14 @@ const char *kind_json(Kind k);
 gboolean kind_parse(const char *s, Kind *out);
 
 typedef enum {
-    /* mesma ordem e nomes do app Android 1.6: o Material You saiu e o Gruvbox entrou ("materialBlue" vira Claro) */
-    THEME_AUTO, THEME_LIGHT, THEME_GRUVBOX, THEME_OLED, THEME_GRUVBOX_OLED, THEME_TOKYO, THEME_NORD, THEME_COUNT
+    /* mesma ordem e nomes do app Android: Sistema, Claro, OLED Cinza e os temas pastel, cada um em versão clara e
+     * OLED (preto puro). Gruvbox, Gruvbox OLED, Tokyo Night e Nord saíram e viram OLED Cinza. */
+    THEME_AUTO, THEME_LIGHT, THEME_OLED,
+    THEME_LAVANDA, THEME_LAVANDA_OLED, THEME_SALVIA, THEME_SALVIA_OLED,
+    THEME_PESSEGO, THEME_PESSEGO_OLED, THEME_CEU, THEME_CEU_OLED, THEME_COUNT
 } ThemeId;
+/* primeiro tema pastel: dali em diante vêm em pares (claro, OLED) */
+#define THEME_FIRST_PASTEL THEME_LAVANDA
 const char *theme_json(ThemeId t);
 const char *theme_label(ThemeId t);
 ThemeId theme_parse(const char *s);

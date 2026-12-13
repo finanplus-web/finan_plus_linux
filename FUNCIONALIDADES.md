@@ -133,7 +133,7 @@ A partir de 720 px: lista das seções à esquerda (grupo, ícone colorido, tít
 
 | Cartão | O que tem |
 |---|---|
-| Aparência | Temas Sistema, Claro, Gruvbox, OLED Cinza, Gruvbox OLED, Tokyo Night e Nord, com miniatura de cada um (as mesmas cores do Android 1.6). "Sistema" acompanha o modo claro/escuro da área de trabalho. O Material You saiu: backup com ele abre no Claro. **Densidade** Confortável, Padrão ou Compacta (só neste computador). |
+| Aparência | Temas Sistema, Claro, OLED Cinza e os pastel Lavanda, Sálvia, Pêssego e Céu e manteiga (cada um em versão clara e OLED), com miniatura de cada um (as mesmas cores do Android 1.6). "Sistema" acompanha o modo claro/escuro da área de trabalho. O Material You saiu: backup com ele abre no Claro. **Densidade** Confortável, Padrão ou Compacta (só neste computador). |
 | Privacidade e segurança | PIN de 4 a 8 números, ocultar valores e bloqueio automático (Imediatamente, 1, 5, 15 ou 30 min sem usar, ou Só ao abrir o app), guardado só neste computador. Informa onde estão os dados e onde está a chave. |
 | Avisos de vencimento | Avisos diários a partir das 9h, opção de avisar ao entrar na sessão e "Avisar agora". |
 | Assistente | 3 interruptores, restaurar dicas dispensadas e "Ver o que o assistente aprendeu". |

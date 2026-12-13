@@ -335,11 +335,14 @@ static void test_balance_series(void) {
 }
 
 static void test_theme_ids(void) {
-    /* mesmos nomes do app Android 1.6 no backup; o antigo Material You vira Claro */
-    g_assert_cmpint(theme_parse("gruvbox"), ==, THEME_GRUVBOX);
-    g_assert_cmpint(theme_parse("gruvboxOled"), ==, THEME_GRUVBOX_OLED);
+    /* mesmos nomes do app Android no backup; o antigo Material You vira Claro e os temas escuros que saíram
+     * (Gruvbox, Gruvbox OLED, Tokyo Night e Nord) viram OLED Cinza */
     g_assert_cmpint(theme_parse("materialBlue"), ==, THEME_LIGHT);
-    g_assert_cmpstr(theme_json(THEME_GRUVBOX_OLED), ==, "gruvboxOled");
+    const char *old[] = {"gruvbox", "gruvboxOled", "tokyo", "nord", "dark"};
+    for (guint i = 0; i < G_N_ELEMENTS(old); i++) g_assert_cmpint(theme_parse(old[i]), ==, THEME_OLED);
+    g_assert_cmpint(theme_parse("lavanda"), ==, THEME_LAVANDA);
+    g_assert_cmpstr(theme_json(THEME_CEU_OLED), ==, "ceuOled");
+    g_assert_cmpstr(theme_label(THEME_SALVIA), ==, "Sálvia");
     for (int t = 0; t < THEME_COUNT; t++) g_assert_cmpint(theme_parse(theme_json((ThemeId)t)), ==, t);
 }
 

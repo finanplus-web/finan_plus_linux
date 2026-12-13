@@ -157,7 +157,15 @@ static GtkWidget *appearance(void) {
         gtk_widget_set_tooltip_text(btn, tip);
         gtk_accessible_update_state(GTK_ACCESSIBLE(btn), GTK_ACCESSIBLE_STATE_CHECKED, on ? GTK_ACCESSIBLE_TRISTATE_TRUE : GTK_ACCESSIBLE_TRISTATE_FALSE, -1);
         g_signal_connect_swapped(btn, "clicked", G_CALLBACK(set_theme), GINT_TO_POINTER(t));
-        gtk_grid_attach(GTK_GRID(grid), btn, t % cols, t / cols, 1, 1);
+        /* Sistema, Claro e OLED Cinza primeiro; depois cada tema pastel com a versão OLED ao lado */
+        int col, row;
+        if (t < THEME_FIRST_PASTEL) { col = t % cols; row = t / cols; }
+        else {
+            int base_rows = (THEME_FIRST_PASTEL + cols - 1) / cols, pairs = MAX(1, cols / 2), i = t - THEME_FIRST_PASTEL;
+            col = (i / 2 % pairs) * 2 + i % 2;
+            row = base_rows + i / 2 / pairs;
+        }
+        gtk_grid_attach(GTK_GRID(grid), btn, col, row, 1, 1);
     }
     w_add(content, grid);
     w_add(content, note("“Sistema” acompanha o modo claro/escuro da área de trabalho (claro ou OLED Cinza). Os temas são os mesmos "
@@ -494,7 +502,7 @@ static GtkWidget *about(void) {
         "Esta versão é nativa para Linux, escrita em C com GTK 4 e libadwaita, com janela pensada para computador e notebook. Os dados ficam no computador, criptografados com XChaCha20-Poly1305 e chave no chaveiro do sistema, sem conta, cadastro ou servidor.",
         "Inclui avisos de vencimento, bloqueio por PIN, relatório em PDF e backup em JSON compatível com o Finan+ web e com o app Android.",
         "O assistente (sugestão de categoria, resumo do mês, dicas de economia e perguntas rápidas) funciona inteiro no computador, sem internet e sem modelo de IA externo: são regras e um classificador simples, com código aberto e explicação em cada resposta.",
-        "A interface traz os temas do Finan+: Claro, Gruvbox, OLED Cinza, Gruvbox OLED, Tokyo Night e Nord, ou o do sistema.",
+        "A interface traz os temas do Finan+: Claro, OLED Cinza e os pastel Lavanda, Sálvia, Pêssego e Céu e manteiga, cada um em versão clara e OLED, ou o do sistema.",
     };
     for (guint i = 0; i < G_N_ELEMENTS(paras); i++) w_add(content, w_label_wrap(paras[i], "fin-muted"));
     w_add(content, w_label_wrap("Privacidade em primeiro lugar: seus dados financeiros permanecem no seu dispositivo.", "heading"));

@@ -63,7 +63,7 @@ static void test_save_load(void) {
     Day d;
     day_parse_iso("2026-10-03", &d);
     g_ptr_array_add(s->txs, tx_new("a", KIND_EXPENSE, 1234, d, "Padaria São João", "Alimentação", TRUE, "main", ""));
-    s->theme = THEME_NORD;
+    s->theme = THEME_SALVIA;
     g_assert_true(store_save(st, s, &e));
     g_assert_true(store_save(st, s, &e)); /* segunda gravação cria a cópia anterior */
     g_autofree char *prev = g_strdup_printf("%s.anterior", store_data_path(st));
@@ -77,7 +77,7 @@ static void test_save_load(void) {
     g_assert_nonnull(again);
     g_assert_cmpuint(again->txs->len, ==, 1);
     g_assert_cmpstr(((Tx *)again->txs->pdata[0])->desc, ==, "Padaria São João");
-    g_assert_cmpint(again->theme, ==, THEME_NORD);
+    g_assert_cmpint(again->theme, ==, THEME_SALVIA);
     /* permissão do arquivo: só o usuário */
     GStatBuf sb;
     g_assert_cmpint(g_stat(store_data_path(st), &sb), ==, 0);
