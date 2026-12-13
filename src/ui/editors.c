@@ -204,6 +204,7 @@ typedef struct {
     char *category; /* escolha atual (para manter ao trocar de tipo) */
     GtkWidget *seg_exp, *seg_inc;
     GtkWidget *desc, *value, *cat, *method, *card, *account, *date, *paid, *reps, *mode, *recurring;
+    GtkWidget *refund, *note; /* estorno no cartão e anotação (Android 1.14 e web 1.7) */
     GtkWidget *hint, *hint_title, *hint_src, *hint_why_box;
     GtkWidget *bill; /* atalho "Ler fatura ou boleto" (só despesa nova) */
     GtkWidget *subtitle, *more_btn, *more; /* "Mais opções" (1.6.0): conta, situação, parcelas e repetição */
@@ -255,6 +256,8 @@ static void tx_update_visibility(TxEd *e) {
     gtk_widget_set_visible(e->method, can_card);
     gtk_widget_set_visible(e->card, card);
     gtk_widget_set_visible(e->account, !card);
+    /* estorno: só despesa no cartão, sem parcelas */
+    if (e->refund) gtk_widget_set_visible(e->refund, card && (!e->reps || adw_spin_row_get_value(ADW_SPIN_ROW(e->reps)) <= 1));
     if (e->paid) {
         GtkWidget *grp = gtk_widget_get_ancestor(e->paid, ADW_TYPE_PREFERENCES_GROUP);
         gtk_widget_set_visible(grp ? grp : e->paid, !card && !e->payment);
@@ -351,6 +354,8 @@ static void tx_save(GtkButton *b, TxEd *e) {
         .reps = e->reps ? (int)adw_spin_row_get_value(ADW_SPIN_ROW(e->reps)) : 1,
         .reps_mode = e->mode && row_combo_get(e->mode) == 1 ? REPS_EACH : REPS_TOTAL,
         .recurring = e->recurring ? row_switch_get(e->recurring) : FALSE,
+        .refund = e->refund && card && row_switch_get(e->refund),
+        .note = e->note ? row_text(e->note) : NULL,
     };
     OpErr err;
     gboolean ok = ops_save_tx(APP->state, e->id, &d, APP->today, &err);
@@ -414,6 +419,9 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     const AppState *s = APP->state;
     if (on == DAY_NONE) on = APP->today;
     Tx *tx = id ? app_tx(s, id) : NULL;
+    /* transferência e reserva para meta têm editor próprio: o par e a meta mudam juntos */
+    if (tx && tx_is_transfer(tx)) { editor_transfer(tx->transfer_id); return; }
+    if (tx && tx_is_goal(tx) && app_goal(s, tx->goal_id)) { editor_goal(tx->goal_id); return; }
     TxEd *e = g_new0(TxEd, 1);
     e->id = tx ? g_strdup(tx->id) : NULL;
     e->payment = tx && tx_is_payment(tx);
@@ -453,7 +461,8 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     /* valor em destaque */
     GtkWidget *gv = group(f->content, NULL);
     char vb[32];
-    e->value = row_entry("Valor (R$)", tx ? money_input(tx->value, vb) : "", 20);
+    /* estorno é gravado negativo, mas digitado positivo */
+    e->value = row_entry("Valor (R$)", tx ? money_input(tx_is_refund(tx) ? -tx->value : tx->value, vb) : "", 20);
     gtk_widget_add_css_class(e->value, "fin-value-row");
     gtk_widget_set_tooltip_text(e->value, "Ex.: 59,90 ou 1.500,00");
     gadd(gv, e->value);
@@ -518,6 +527,16 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     g_autoptr(GPtrArray) an = account_names();
     e->account = row_combo("Conta", (const char *const *)an->pdata, (int)an->len, tx ? index_of_account(tx->account_id) : 0);
     gadd(gd, e->account);
+    if (!e->payment && (!tx || tx_is_card(tx))) {
+        e->refund = row_switch("Estorno (crédito na fatura)", "Valor devolvido pela loja: abate a fatura e o gasto da categoria",
+                               tx && tx_is_refund(tx));
+        gadd(gd, e->refund);
+    }
+    if (!e->payment) {
+        e->note = row_entry("Anotação (opcional)", tx ? tx->note : "", NOTE_MAX);
+        gtk_widget_set_tooltip_text(e->note, "Um lembrete só seu: não entra em nenhum cálculo");
+        gadd(gd, e->note);
+    }
     if (tx && tx->scheduled_date != DAY_NONE) {
         char sd[11];
         g_autofree char *note = g_strdup_printf("Data prevista original: %s. Ela será restaurada se o lançamento voltar a ficar pendente.", day_br(tx->scheduled_date, sd));
@@ -562,7 +581,7 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
 
 /* ================================================================ meta */
 
-typedef struct { Frame *f; char *id; GtkWidget *name, *target, *move, *deadline, *monthly; } GoalEd;
+typedef struct { Frame *f; char *id; GtkWidget *name, *target, *move, *deadline, *monthly, *from, *account; } GoalEd;
 static void goal_ed_free(GoalEd *e) { g_free(e->id); g_free(e); }
 
 static void goal_save(GtkButton *b, GoalEd *e) {
@@ -571,8 +590,10 @@ static void goal_save(GtkButton *b, GoalEd *e) {
     Day dl;
     if (!row_date_get(e->deadline, &dl)) { dlg_notice("Revise os dados", "Prazo inválido. Use DD/MM/AAAA ou deixe em branco."); return; }
     OpErr err;
-    gboolean ok = ops_save_goal(APP->state, e->id, row_text(e->name), row_text(e->target), e->move ? row_text(e->move) : "", dl,
-                                row_text(e->monthly), &err);
+    /* "Tirar da conta" (Android 1.7): o que for guardado sai da conta escolhida (ou volta para ela, ao retirar) */
+    gboolean from = e->from && row_switch_get(e->from);
+    gboolean ok = ops_save_goal_ex(APP->state, e->id, row_text(e->name), row_text(e->target), e->move ? row_text(e->move) : "", dl,
+                                   row_text(e->monthly), from, from ? account_at(row_combo_get(e->account)) : NULL, APP->today, &err);
     apply(e->f, ok, &err, e->id ? "Meta atualizada" : "Meta criada");
 }
 
@@ -610,6 +631,12 @@ void editor_goal_pre(const char *id, const char *pre_name, Cents pre_target, Cen
         e->move = row_entry("Guardar ou retirar agora (R$)", "", 20);
         gtk_widget_set_tooltip_text(e->move, "Ex.: 100 ou -50");
         gadd(gr, e->move);
+        e->from = row_switch("Tirar da conta", "O valor sai do saldo da conta (ou volta para ela, ao retirar), sem contar como despesa", TRUE);
+        gadd(gr, e->from);
+        g_autoptr(GPtrArray) an = account_names();
+        e->account = row_combo("Conta", (const char *const *)an->pdata, (int)an->len, 0);
+        gadd(gr, e->account);
+        g_object_bind_property(e->from, "active", e->account, "visible", G_BINDING_SYNC_CREATE);
     }
     e->deadline = row_date("Prazo (opcional)", g ? g->deadline : DAY_NONE, TRUE);
     e->monthly = row_entry("Contribuição mensal planejada (opcional)",
@@ -619,6 +646,76 @@ void editor_goal_pre(const char *id, const char *pre_name, Cents pre_target, Cen
     g_signal_connect(f->save, "clicked", G_CALLBACK(goal_save), e);
     if (g) g_signal_connect(delete_button(f, "Excluir meta"), "clicked", G_CALLBACK(goal_delete), e);
     frame_present(f, g ? e->move : e->name);
+}
+
+/* ================================================================ transferência entre contas (Android 1.13) */
+
+typedef struct { Frame *f; char *id; GtkWidget *value, *from, *to, *date, *desc; } TrEd;
+static void tr_ed_free(TrEd *e) { g_free(e->id); g_free(e); }
+
+static void tr_save(GtkButton *b, TrEd *e) {
+    (void)b;
+    if (e->f->closing) return;
+    Day date;
+    if (!row_date_get(e->date, &date)) date = DAY_NONE;
+    OpErr err;
+    gboolean ok = ops_save_transfer(APP->state, e->id, account_at(row_combo_get(e->from)), account_at(row_combo_get(e->to)),
+                                    row_text(e->value), date, row_text(e->desc), APP->today, &err);
+    apply(e->f, ok, &err, e->id ? "Transferência atualizada" : "Transferência feita");
+}
+
+static void tr_del(gpointer p) {
+    DelCtx *d = p;
+    Tx *out, *into;
+    if (ops_transfer_legs(APP->state, d->id, &out, &into)) ops_delete_tx(APP->state, out->id, FALSE);
+    app_commit();
+    frame_close(d->f);
+    app_toast("Transferência excluída");
+}
+
+static void tr_delete(GtkButton *b, TrEd *e) {
+    (void)b;
+    DelCtx *d = g_new0(DelCtx, 1);
+    d->id = g_strdup(e->id);
+    d->f = e->f;
+    dlg_confirm("Excluir transferência", "Excluir a transferência? O valor volta para a conta de origem.", "Excluir", TRUE,
+                tr_del, d, del_ctx_free);
+}
+
+void editor_transfer(const char *transfer_id) {
+    const AppState *s = APP->state;
+    if (s->accounts->len < 2) {
+        dlg_notice("Uma conta só", "Cadastre outra conta em Meu dinheiro para transferir entre elas.");
+        return;
+    }
+    Tx *out = NULL, *into = NULL;
+    gboolean edit = transfer_id && ops_transfer_legs(s, transfer_id, &out, &into);
+    TrEd *e = g_new0(TrEd, 1);
+    e->id = edit ? g_strdup(transfer_id) : NULL;
+    Frame *f = frame_new(edit ? "Editar transferência" : "Transferir entre contas",
+                         "Muda o saldo das duas contas, sem contar como receita nem despesa.", "Salvar");
+    e->f = f;
+    g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)tr_ed_free);
+    GtkWidget *gr = group(f->content, NULL);
+    char vb[32];
+    e->value = row_entry("Valor (R$)", edit ? money_input(out->value, vb) : "", 20);
+    gtk_widget_add_css_class(e->value, "fin-value-row");
+    gadd(gr, e->value);
+    g_autoptr(GPtrArray) an = account_names();
+    e->from = row_combo("Sai de", (const char *const *)an->pdata, (int)an->len, edit ? index_of_account(out->account_id) : 0);
+    e->to = row_combo("Entra em", (const char *const *)an->pdata, (int)an->len, edit ? index_of_account(into->account_id) : 1);
+    gadd(gr, e->from);
+    gadd(gr, e->to);
+    GtkWidget *g2 = group(f->content, NULL);
+    e->date = row_date("Data", edit ? out->date : APP->today, FALSE);
+    e->desc = row_entry("Descrição (opcional)", edit && strcmp(out->desc, TRANSFER_CAT) != 0 ? out->desc : "", 200);
+    gtk_widget_set_tooltip_text(e->desc, "Ex.: Guardar na poupança. Em branco, fica \"Transferência\".");
+    gadd(g2, e->date);
+    gadd(g2, e->desc);
+    g_signal_connect(f->save, "clicked", G_CALLBACK(tr_save), e);
+    g_signal_connect(e->value, "entry-activated", G_CALLBACK(tr_save), e);
+    if (edit) g_signal_connect(delete_button(f, "Excluir transferência"), "clicked", G_CALLBACK(tr_delete), e);
+    frame_present(f, edit ? NULL : e->value);
 }
 
 /* ================================================================ conta */
