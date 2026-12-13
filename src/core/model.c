@@ -64,6 +64,9 @@ Tx *tx_new(const char *id, Kind kind, Cents value, Day date, const char *desc, c
     t->card_payment = dup0("");
     t->recurring_id = dup0("");
     t->group_id = dup0("");
+    t->goal_id = dup0("");
+    t->transfer_id = dup0("");
+    t->note = dup0("");
     t->scheduled_date = DAY_NONE;
     return t;
 }
@@ -76,6 +79,9 @@ Tx *tx_copy(const Tx *s) {
     t->parcel_n = s->parcel_n;
     t->parcel_total = s->parcel_total;
     t->scheduled_date = s->scheduled_date;
+    tx_set_str(&t->goal_id, s->goal_id);
+    tx_set_str(&t->transfer_id, s->transfer_id);
+    tx_set_str(&t->note, s->note);
     return t;
 }
 
@@ -83,6 +89,7 @@ void tx_free(Tx *t) {
     if (!t) return;
     g_free(t->id); g_free(t->desc); g_free(t->category); g_free(t->account_id);
     g_free(t->card_id); g_free(t->card_payment); g_free(t->recurring_id); g_free(t->group_id);
+    g_free(t->goal_id); g_free(t->transfer_id); g_free(t->note);
     g_free(t);
 }
 
@@ -138,6 +145,8 @@ AppState *app_state_new_empty(void) {
     s->cats[KIND_EXPENSE] = g_ptr_array_new_with_free_func(g_free);
     s->limits = g_ptr_array_new_with_free_func((GDestroyNotify)limit_free);
     s->theme = THEME_AUTO;
+    s->shared_json = g_strdup("");
+    s->hidden_features = g_ptr_array_new_with_free_func(g_free);
     return s;
 }
 
@@ -178,6 +187,9 @@ AppState *app_state_copy(const AppState *o) {
     s->privacy = o->privacy;
     s->auto_lock = o->auto_lock;
     s->theme = o->theme;
+    g_free(s->shared_json);
+    s->shared_json = g_strdup(o->shared_json);
+    for (guint i = 0; i < o->hidden_features->len; i++) g_ptr_array_add(s->hidden_features, g_strdup(o->hidden_features->pdata[i]));
     return s;
 }
 
@@ -191,6 +203,8 @@ void app_state_free(AppState *s) {
     g_ptr_array_unref(s->cats[0]);
     g_ptr_array_unref(s->cats[1]);
     g_ptr_array_unref(s->limits);
+    g_ptr_array_unref(s->hidden_features);
+    g_free(s->shared_json);
     g_free(s);
 }
 

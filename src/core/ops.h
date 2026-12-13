@@ -27,6 +27,10 @@ typedef struct {
     int reps;
     RepsMode reps_mode;
     gboolean recurring;
+    /* estorno no cartão (Android 1.14): só despesa no cartão, sem parcelas nem repetição; gravado com valor negativo */
+    gboolean refund;
+    /* anotação livre (NULL = sem mudança ao editar; "" = apagar) */
+    const char *note;
 } TxDraft;
 
 /* [today]: um lançamento novo realizado com data futura passa a contar hoje e guarda a data prevista;
@@ -44,7 +48,19 @@ Ym ops_resumed_last(Ym last, Day today);
 
 gboolean ops_save_goal(AppState *s, const char *id, const char *name, const char *target, const char *move,
                        Day deadline, const char *monthly, OpErr *err);
-void ops_delete_goal(AppState *s, const char *id);
+/* Como ops_save_goal; com [from_account], o que for guardado sai da conta [account_id] (ou volta para ela, ao retirar)
+ * num lançamento de reserva para meta, que não conta como despesa nem receita (Android 1.7). */
+gboolean ops_save_goal_ex(AppState *s, const char *id, const char *name, const char *target, const char *move,
+                          Day deadline, const char *monthly, gboolean from_account, const char *account_id, Day today, OpErr *err);
+
+/* Transferência entre contas (Android 1.13): sai de [from_id] e entra em [to_id], mesmo valor e data, sempre realizada.
+ * [transfer_id] NULL = nova. Não conta como receita nem despesa. */
+gboolean ops_save_transfer(AppState *s, const char *transfer_id, const char *from_id, const char *to_id, const char *value,
+                           Day date, const char *desc, Day today, OpErr *err);
+/* os dois lados de uma transferência (saída e entrada); FALSE se não achar o par */
+gboolean ops_transfer_legs(const AppState *s, const char *transfer_id, Tx **out, Tx **into);
+void ops_delete_goal(AppState *s, const char *id, Day today);
+Cents ops_goal_from_accounts(const AppState *s, const char *id);
 
 gboolean ops_save_account(AppState *s, const char *id, const char *name, const char *initial, OpErr *err);
 /* com check_only, só verifica se pode excluir */

@@ -20,6 +20,7 @@ static char *dec0(double v) { return g_strdup_printf("%.0f", v); }
 static void open_account(gpointer id) { editor_account(id); }
 static void open_card(gpointer id) { editor_card(id); }
 static void new_account(gpointer u) { (void)u; editor_account(NULL); }
+static void new_transfer(gpointer u) { (void)u; editor_transfer(NULL); }
 static void new_card(gpointer u) { (void)u; editor_card(NULL); }
 static void open_pay(gpointer id) { editor_pay_invoice(id); }
 static void open_limit(gpointer cat) { editor_limit(cat); }
@@ -140,6 +141,12 @@ static GtkWidget *wallet(void) {
     GtkWidget *row = w_hbox(8);
     gtk_box_set_homogeneous(GTK_BOX(row), TRUE);
     w_add(row, w_button("Adicionar conta", "add", "fin-pill", new_account, NULL, NULL));
+    /* transferência entre contas (Android 1.13): só faz sentido com duas contas ou mais */
+    if (s->accounts->len >= 2) {
+        GtkWidget *tr = w_button("Transferir", "swap-horiz", "fin-pill", new_transfer, NULL, NULL);
+        gtk_widget_set_tooltip_text(tr, "Transferir entre contas, sem contar como receita nem despesa");
+        w_add(row, tr);
+    }
     w_add(row, w_button("Adicionar cartão", "add", "fin-pill", new_card, NULL, NULL));
     w_add(c, row);
     return c;

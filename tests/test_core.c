@@ -160,6 +160,159 @@ static void test_backup_fresh_states(void) {
     g_assert_cmpstr(ja, ==, jb);
 }
 
+/* Backup do Android 1.7–1.19: reserva para meta, transferência, estorno, anotação, despesas compartilhadas e
+ * recursos ocultos são lidos, entram certo nas contas e voltam iguais no próximo backup. */
+static const char *ANDROID_119 =
+    "{\"txs\":["
+    "{\"id\":\"g1\",\"kind\":\"expense\",\"value\":100,\"date\":\"2026-11-02\",\"desc\":\"Meta › Viagem\",\"category\":\"Metas\",\"paid\":true,\"accountId\":\"main\",\"cardId\":\"\",\"goalId\":\"m1\"},"
+    "{\"id\":\"t1\",\"kind\":\"expense\",\"value\":50,\"date\":\"2026-11-03\",\"desc\":\"Poupar\",\"category\":\"Transferência\",\"paid\":true,\"accountId\":\"main\",\"cardId\":\"\",\"transferId\":\"tr1\"},"
+    "{\"id\":\"t2\",\"kind\":\"income\",\"value\":50,\"date\":\"2026-11-03\",\"desc\":\"Poupar\",\"category\":\"Transferência\",\"paid\":true,\"accountId\":\"poup\",\"cardId\":\"\",\"transferId\":\"tr1\"},"
+    "{\"id\":\"c1\",\"kind\":\"expense\",\"value\":80,\"date\":\"2026-11-04\",\"desc\":\"Tênis\",\"category\":\"Lazer\",\"paid\":true,\"accountId\":\"main\",\"cardId\":\"nu\"},"
+    "{\"id\":\"c2\",\"kind\":\"expense\",\"value\":-30,\"date\":\"2026-11-05\",\"desc\":\"Estorno tênis\",\"category\":\"Lazer\",\"paid\":true,\"accountId\":\"main\",\"cardId\":\"nu\"},"
+    "{\"id\":\"n1\",\"kind\":\"income\",\"value\":1000,\"date\":\"2026-11-01\",\"desc\":\"Salário\",\"category\":\"Salário\",\"paid\":true,\"accountId\":\"main\",\"cardId\":\"\",\"note\":\"  primeira linha\\r\\nsegunda  \"}"
+    "],\"goals\":[{\"id\":\"m1\",\"name\":\"Viagem\",\"target\":500,\"saved\":100,\"deadline\":\"\",\"monthly\":0}],"
+    "\"accounts\":[{\"id\":\"main\",\"name\":\"Conta principal\",\"initial\":0},{\"id\":\"poup\",\"name\":\"Poupança\",\"initial\":0}],"
+    "\"cards\":[{\"id\":\"nu\",\"name\":\"Nu\",\"limit\":1000,\"close\":28,\"due\":5}],"
+    "\"hiddenFeatures\":[\"simulador\",\"x-desconhecido\",\"simulador\",\"dividas\"],"
+    "\"shared\":[{\"id\":\"s1\",\"name\":\"Pizza\",\"total\":90,\"people\":[{\"id\":\"p1\",\"name\":\"Ana\",\"share\":45}]},\"lixo\"],"
+    "\"theme\":\"light\"}";
+
+static void test_backup_android_119_fields(void) {
+    Dropped dr = {0};
+    g_autoptr(AppState) s = backup_parse(ANDROID_119, -1, &dr, NULL);
+    g_assert_nonnull(s);
+    g_assert_cmpuint(s->txs->len, ==, 6);
+    g_assert_cmpint(dr.txs, ==, 0);
+    Tx *g1 = app_tx(s, "g1"), *t1 = app_tx(s, "t1"), *c2 = app_tx(s, "c2"), *n1 = app_tx(s, "n1");
+    g_assert_cmpstr(g1->goal_id, ==, "m1");
+    g_assert_false(tx_is_flow(g1));
+    g_assert_cmpstr(t1->transfer_id, ==, "tr1");
+    g_assert_false(tx_is_flow(t1));
+    g_assert_true(tx_is_refund(c2));
+    g_assert_cmpint(c2->value, ==, -3000);
+    g_assert_cmpstr(n1->note, ==, "primeira linha\nsegunda");
+    g_assert_cmpuint(s->hidden_features->len, ==, 2);
+    g_assert_cmpstr(s->hidden_features->pdata[0], ==, "simulador");
+    g_assert_cmpstr(s->hidden_features->pdata[1], ==, "dividas");
+    g_assert_true(strstr(s->shared_json, "\"Pizza\"") != NULL);
+    g_assert_true(strstr(s->shared_json, "lixo") == NULL);
+
+    /* fatura: compra 80 − estorno 30 = 50 */
+    CardStatus cs;
+    card_status(s, app_card(s, "nu"), day_from_ymd(2026, 11, 13), &cs);
+    g_assert_cmpint(cs.used, ==, 5000);
+    card_status_clear(&cs);
+
+    /* ida e volta: o que veio do Android volta igual */
+    g_autofree char *json = backup_to_json(s, NULL);
+    g_autoptr(AppState) b = backup_parse(json, -1, NULL, NULL);
+    g_assert_nonnull(b);
+    g_assert_cmpstr(app_tx(b, "g1")->goal_id, ==, "m1");
+    g_assert_cmpstr(app_tx(b, "t2")->transfer_id, ==, "tr1");
+    g_assert_cmpint(app_tx(b, "c2")->value, ==, -3000);
+    g_assert_cmpstr(app_tx(b, "n1")->note, ==, "primeira linha\nsegunda");
+    g_assert_cmpuint(b->hidden_features->len, ==, 2);
+    g_assert_cmpstr(b->shared_json, ==, s->shared_json);
+    g_autofree char *again = backup_to_json(b, NULL);
+    g_assert_cmpstr(again, ==, json);
+}
+
+static void test_backup_transfer_and_refund_rules(void) {
+    Dropped dr = {0};
+    g_autoptr(AppState) s = backup_parse(
+        "{\"txs\":["
+        /* um lado só: deixa de ser transferência */
+        "{\"id\":\"a\",\"kind\":\"expense\",\"value\":10,\"date\":\"2026-11-03\",\"accountId\":\"main\",\"transferId\":\"x\"},"
+        /* valor negativo fora do cartão ou com parcela: descartado */
+        "{\"id\":\"b\",\"kind\":\"expense\",\"value\":-10,\"date\":\"2026-11-03\",\"accountId\":\"main\"},"
+        "{\"id\":\"c\",\"kind\":\"expense\",\"value\":-10,\"date\":\"2026-11-03\",\"cardId\":\"nu\",\"parcel\":{\"n\":1,\"total\":2}},"
+        /* reserva para meta no cartão: o cartão vale, a meta não */
+        "{\"id\":\"d\",\"kind\":\"expense\",\"value\":10,\"date\":\"2026-11-03\",\"cardId\":\"nu\",\"goalId\":\"m1\"}"
+        "],\"cards\":[{\"id\":\"nu\",\"name\":\"Nu\",\"limit\":0,\"close\":28,\"due\":5}]}", -1, &dr, NULL);
+    g_assert_nonnull(s);
+    g_assert_cmpint(dr.txs, ==, 2);
+    g_assert_cmpstr(app_tx(s, "a")->transfer_id, ==, "");
+    g_assert_true(tx_is_flow(app_tx(s, "a")));
+    g_assert_cmpstr(app_tx(s, "d")->goal_id, ==, "");
+}
+
+static void test_ops_transfer_and_goal_delete(void) {
+    g_autoptr(AppState) s = backup_parse(ANDROID_119, -1, NULL, NULL);
+    /* excluir um lado da transferência leva o outro junto */
+    ops_delete_tx(s, "t1", FALSE);
+    g_assert_null(app_tx(s, "t2"));
+    /* editar reserva para meta é recusado (o editor ainda não sabe) */
+    TxDraft d = {.kind = KIND_EXPENSE, .value = "5", .date = day_from_ymd(2026, 11, 2), .account_id = "main"};
+    OpErr err = {0};
+    g_assert_false(ops_save_tx(s, "g1", &d, day_from_ymd(2026, 11, 13), &err));
+    /* excluir a meta devolve o guardado à conta do último depósito */
+    guint before = s->txs->len;
+    ops_delete_goal(s, "m1", day_from_ymd(2026, 11, 13));
+    g_assert_null(app_goal(s, "m1"));
+    g_assert_cmpuint(s->txs->len, ==, before + 1);
+    Tx *back = s->txs->pdata[s->txs->len - 1];
+    g_assert_cmpint(back->kind, ==, KIND_INCOME);
+    g_assert_cmpint(back->value, ==, 10000);
+    g_assert_cmpstr(back->goal_id, ==, "m1");
+    g_assert_cmpstr(back->account_id, ==, "main");
+}
+
+static void test_ops_transfer_refund_note_goal(void) {
+    g_autoptr(AppState) s = app_state_new();
+    OpErr err = {0};
+    Day today = day_from_ymd(2026, 12, 13);
+    /* transferência pede duas contas */
+    g_assert_false(ops_save_transfer(s, NULL, "main", "main", "10", today, "", today, &err));
+    g_assert_true(ops_save_account(s, NULL, "Poupança", "0", &err));
+    const char *poup = ((Account *)s->accounts->pdata[1])->id;
+    g_assert_false(ops_save_transfer(s, NULL, "main", poup, "10", today + 1, "", today, &err)); /* futuro */
+    g_assert_false(ops_save_transfer(s, NULL, "main", "main", "10", today, "", today, &err));    /* mesma conta */
+    g_assert_true(ops_save_transfer(s, NULL, "main", poup, "250,00", today, "", today, &err));
+    g_assert_cmpuint(s->txs->len, ==, 2);
+    Tx *a = s->txs->pdata[0];
+    Tx *out, *into;
+    g_assert_true(ops_transfer_legs(s, a->transfer_id, &out, &into));
+    g_assert_cmpstr(out->account_id, ==, "main");
+    g_assert_cmpstr(into->account_id, ==, poup);
+    g_assert_cmpstr(out->desc, ==, "Transferência");
+    g_assert_cmpint(current_balance(s), ==, 0);
+    g_assert_cmpint(account_balance(s, app_account(s, poup)), ==, 25000);
+    g_autofree char *tid = g_strdup(a->transfer_id);
+    g_assert_true(ops_save_transfer(s, tid, poup, "main", "100", today, "Volta", today, &err));
+    g_assert_cmpint(account_balance(s, app_account(s, poup)), ==, -10000);
+    g_assert_cmpstr(out->desc, ==, "Volta");
+
+    /* estorno só no cartão, sem parcelas; gravado negativo; anotação limpa */
+    g_assert_true(ops_save_card(s, NULL, "Nu", "1000", "28", "5", &err));
+    const char *nu = ((Card *)s->cards->pdata[0])->id;
+    TxDraft r = {.kind = KIND_EXPENSE, .value = "30", .date = today, .account_id = "main", .card_id = "", .reps = 1, .refund = TRUE};
+    g_assert_false(ops_save_tx(s, NULL, &r, today, &err));
+    r.card_id = nu;
+    r.reps = 2;
+    g_assert_false(ops_save_tx(s, NULL, &r, today, &err));
+    r.reps = 1;
+    r.note = "  devolução\r\nda loja  ";
+    g_assert_true(ops_save_tx(s, NULL, &r, today, &err));
+    Tx *rf = s->txs->pdata[s->txs->len - 1];
+    g_assert_true(tx_is_refund(rf));
+    g_assert_cmpint(rf->value, ==, -3000);
+    g_assert_cmpstr(rf->note, ==, "devolução\nda loja");
+
+    /* meta tirando da conta: o guardado sai da conta sem virar despesa; retirada volta */
+    g_assert_true(ops_save_goal(s, NULL, "Viagem", "1000", "", DAY_NONE, "", &err));
+    const char *gid = ((Goal *)s->goals->pdata[0])->id;
+    Cents before = current_balance(s);
+    g_assert_true(ops_save_goal_ex(s, gid, "Viagem", "1000", "200", DAY_NONE, "", TRUE, "main", today, &err));
+    g_assert_cmpint(current_balance(s), ==, before - 20000);
+    g_assert_cmpint(app_goal(s, gid)->saved, ==, 20000);
+    Tx *gt = s->txs->pdata[s->txs->len - 1];
+    g_assert_cmpstr(gt->goal_id, ==, gid);
+    g_assert_false(tx_is_flow(gt));
+    g_assert_true(ops_save_goal_ex(s, gid, "Viagem", "1000", "-500", DAY_NONE, "", TRUE, "main", today, &err));
+    g_assert_cmpint(app_goal(s, gid)->saved, ==, 0);
+    g_assert_cmpint(current_balance(s), ==, before); /* só volta o que foi guardado */
+}
+
 static void test_backup_rejects_without_txs(void) {
     const char *raw[] = {"null", "{}", "{\"txs\":\"x\"}", "[]"};
     for (guint i = 0; i < G_N_ELEMENTS(raw); i++) {
@@ -1277,6 +1430,10 @@ int main(int argc, char **argv) {
     g_test_add_func("/assist/ask-unknown-words", test_ask_unknown_words);
     g_test_add_func("/assist/ask-daily-average", test_ask_daily_average);
     /* relatório (6) */
+    g_test_add_func("/backup/android-119-fields", test_backup_android_119_fields);
+    g_test_add_func("/backup/transfer-refund-rules", test_backup_transfer_and_refund_rules);
+    g_test_add_func("/ops/transfer-goal-delete", test_ops_transfer_and_goal_delete);
+    g_test_add_func("/ops/transfer-refund-note-goal", test_ops_transfer_refund_note_goal);
     g_test_add_func("/report/totals", test_report_totals);
     g_test_add_func("/report/previous-period", test_report_previous_period);
     g_test_add_func("/report/categories", test_report_categories);
