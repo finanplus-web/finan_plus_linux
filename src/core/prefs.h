@@ -44,6 +44,7 @@ typedef struct {
     int window_width;
     int window_height;
     gboolean window_maximized;
+    gboolean sidebar_compact; /* barra lateral recolhida: só os ícones */
     /* espaçamento da interface (só neste computador): DENSITY_DEFAULT, DENSITY_COMPACT ou DENSITY_COMFY */
     int density;
     char *last_notified;       /* "AAAA-MM-DD" do último aviso, para não repetir no mesmo dia */

@@ -203,6 +203,8 @@ static char *build_css(const FinPalette *p) {
         ".fin-theme-btn.selected { border-color: %6$s; background-color: alpha(%6$s, 0.18); }\n"
         ".fin-sidebar-total { background-color: %2$s; border: 1px solid %3$s; border-radius: 18px; padding: 12px; margin: 10px; }\n"
         ".navigation-sidebar > row { border-radius: 12px; margin: 2px 8px; padding: 8px 10px; }\n"
+        ".navigation-sidebar.fin-rail > row { margin: 2px 6px; padding: 10px 0; }\n"
+        ".navigation-sidebar.fin-rail > row > box { margin-left: 0; margin-right: 0; }\n"
         ".fin-lock { background-color: %1$s; background-image: none; }\n"
         ".fin-pin-dot { min-width: 14px; min-height: 14px; border-radius: 99px; background-color: %11$s; }\n"
         ".fin-pin-dot.on { background-color: %6$s; }\n"
