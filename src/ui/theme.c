@@ -1,29 +1,48 @@
 /* Finan+ — Copyright (C) 2026 Juscelino Be
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Temas do Finan+ (as mesmas cores do app Android e da versão web, com contraste ≥ 4,5:1).
+ * Temas do Finan+ (as mesmas cores do app Android e da versão web, com contraste ≥ 4,5:1): Claro, OLED Cinza
+ * e os temas pastel Lavanda, Sálvia, Pêssego e Céu e manteiga, cada um em versão clara e OLED.
  * Cada tema vira uma folha de estilo CSS gerada aqui: as cores nomeadas do libadwaita são
  * redefinidas e as classes .fin-* desenham os cartões no estilo do Finan+.
  */
 #include "theme.h"
 #include <adwaita.h>
 
-/* bg, surface(ARGB), border(ARGB), text, muted, accent, accent2, on_accent, red, green, track, glowA, glowB */
+/* bg, surface(ARGB), border(ARGB), text, muted, accent, accent2, on_accent, red, green, track, glowA, glowB
+ * e, nos temas pastel, hero, hero_inner, hero_text, hero_muted, sel, on_sel, in_bg, out_bg */
 static const FinPalette PALETTES[] = {
     /* Claro */
     {FALSE, 0xFFEEF4FF, 0xB8FFFFFF, 0xB8FFFFFF, 0xFF182238, 0xFF5B6579, 0xFF3A5FC8, 0xFFDFE8FF, 0xFFFFFFFF, 0xFFB03A4F, 0xFF1B7351, 0xFFDFE5EF, 0xFFD9E5FF, 0xFFFFE7ED},
-    /* Gruvbox (paleta de morhetz, as mesmas cores do Android 1.6): fundo #282828, cartões #32302F, texto creme, azul de destaque */
-    {TRUE, 0xFF282828, 0xFF32302F, 0xFF3C3836, 0xFFEBDBB2, 0xFFA89984, 0xFF83A598, 0xFF3A4442, 0xFF1D2021, 0xFFFF7F7F, 0xFFB8BB26, 0xFF504945, 0xFF282828, 0xFF282828},
     /* OLED Cinza */
     {TRUE, 0xFF181A1F, 0xFF23262D, 0xFF353941, 0xFFF1F3F6, 0xFFA8ADB7, 0xFF8AA8FF, 0xFF30343D, 0xFF10131A, 0xFFFF8A91, 0xFF63D6A5, 0xFF353941, 0xFF181A1F, 0xFF181A1F},
-    /* Tokyo Night */
-    {TRUE, 0xFF1A1B26, 0xDB24283B, 0x247AA2F7, 0xFFC0CAF5, 0xFF9AA5CE, 0xFF7AA2F7, 0xFF292E42, 0xFF1A1B26, 0xFFF7768E, 0xFF9ECE6A, 0xFF3B4261, 0xFF24283B, 0xFF292E42},
-    /* Nord */
-    {TRUE, 0xFF2E3440, 0xDB3B4252, 0x1FD8DEE9, 0xFFECEFF4, 0xFFB7C0CF, 0xFF88C0D0, 0xFF434C5E, 0xFF2E3440, 0xFFF0A3A9, 0xFFA3BE8C, 0xFF4C566A, 0xFF3B4252, 0xFF354052},
-    /* Gruvbox OLED: as mesmas cores sobre preto puro; cartões quase pretos com borda fina */
-    {TRUE, 0xFF000000, 0xFF0D0D0C, 0xFF1D2021, 0xFFEBDBB2, 0xFFA89984, 0xFF83A598, 0xFF17201F, 0xFF000000, 0xFFFB4934, 0xFFB8BB26, 0xFF282828, 0xFF000000, 0xFF000000},
+    /* Temas pastel (os mesmos do Android e do web), na ordem de ThemeId: cada um em versão clara e OLED */
+    /* Lavanda: fundo leitoso, topo pastel com texto escuro do tema; ação no tom escuro */
+    {FALSE, 0xFFF5F4FC, 0xF0FFFFFF, 0x1A2B2D5C, 0xFF2B2D5C, 0xFF4E5080, 0xFF2B2D5C, 0xFFE2E4FA, 0xFFFFFFFF, 0xFF8A3445, 0xFF2E6448, 0xFFE2E4FA, 0xFFCFD2F5, 0xFFF9E4E8,
+     0xFFCFD2F5, 0xFFE2E4FA, 0xFF2B2D5C, 0xFF4E5080, 0xFFCFD2F5, 0xFF2B2D5C, 0xFFE2F2E8, 0xFFF9E4E8},
+    /* Lavanda OLED: preto puro, cartões escuros tingidos; o pastel vira o destaque */
+    {TRUE, 0xFF000000, 0xFF0F0F16, 0x14FFFFFF, 0xFFE8E9FB, 0xFFA6A8D4, 0xFFB9BDF0, 0xFF272948, 0xFF1B1C33, 0xFFF0A6B2, 0xFF8DD3AC, 0xFF272948, 0xFF000000, 0xFF000000,
+     0xFF1B1C33, 0xFF272948, 0xFFE8E9FB, 0xFFA6A8D4, 0xFFB9BDF0, 0xFF1B1C33, 0xFF0E2018, 0xFF2A1419},
+    /* Sálvia: fundo leitoso, topo pastel com texto escuro do tema; ação no tom escuro */
+    {FALSE, 0xFFF3F7F3, 0xF0FFFFFF, 0x1A213A2C, 0xFF213A2C, 0xFF47624F, 0xFF213A2C, 0xFFE2F0E6, 0xFFFFFFFF, 0xFF8A3B2E, 0xFF2D5F35, 0xFFE2F0E6, 0xFFCFE5D6, 0xFFF8E3DE,
+     0xFFCFE5D6, 0xFFE2F0E6, 0xFF213A2C, 0xFF47624F, 0xFFCFE5D6, 0xFF213A2C, 0xFFE6F0DC, 0xFFF8E3DE},
+    /* Sálvia OLED: preto puro, cartões escuros tingidos; o pastel vira o destaque */
+    {TRUE, 0xFF000000, 0xFF0D120F, 0x14FFFFFF, 0xFFE3F1E7, 0xFF9EBFA8, 0xFFA9D3B8, 0xFF1F3428, 0xFF15241B, 0xFFEFA99A, 0xFFA6D99A, 0xFF1F3428, 0xFF000000, 0xFF000000,
+     0xFF15241B, 0xFF1F3428, 0xFFE3F1E7, 0xFF9EBFA8, 0xFFA9D3B8, 0xFF15241B, 0xFF142312, 0xFF2A1612},
+    /* Pêssego: fundo leitoso, topo pastel com texto escuro do tema; ação no tom escuro */
+    {FALSE, 0xFFFCF7F3, 0xF0FFFFFF, 0x1A4A2A1E, 0xFF4A2A1E, 0xFF6E4A3C, 0xFF4A2A1E, 0xFFFAE7DC, 0xFFFFFFFF, 0xFF8C3640, 0xFF2F5E3A, 0xFFFAE7DC, 0xFFF6D9C9, 0xFFF7E0E0,
+     0xFFF6D9C9, 0xFFFAE7DC, 0xFF4A2A1E, 0xFF6E4A3C, 0xFFF6D9C9, 0xFF4A2A1E, 0xFFE3EFE2, 0xFFF7E0E0},
+    /* Pêssego OLED: preto puro, cartões escuros tingidos; o pastel vira o destaque */
+    {TRUE, 0xFF000000, 0xFF140E0B, 0x14FFFFFF, 0xFFFBE9DF, 0xFFD2AE9C, 0xFFF1C3AB, 0xFF3A261C, 0xFF2A1A13, 0xFFF2A9AF, 0xFF9DD3A6, 0xFF3A261C, 0xFF000000, 0xFF000000,
+     0xFF2A1A13, 0xFF3A261C, 0xFFFBE9DF, 0xFFD2AE9C, 0xFFF1C3AB, 0xFF2A1A13, 0xFF0F2014, 0xFF2B1417},
+    /* Céu e manteiga: fundo leitoso, topo pastel com texto escuro do tema; ação no tom escuro */
+    {FALSE, 0xFFF3F7FB, 0xF0FFFFFF, 0x1A1E3A52, 0xFF1E3A52, 0xFF47647C, 0xFF1E3A52, 0xFFE0EDF7, 0xFFFFFFFF, 0xFF8F3B33, 0xFF2A6049, 0xFFE0EDF7, 0xFFCFE3F2, 0xFFFAE5E1,
+     0xFFCFE3F2, 0xFFE0EDF7, 0xFF1E3A52, 0xFF47647C, 0xFFCFE3F2, 0xFF1E3A52, 0xFFE2F1EA, 0xFFFAE5E1},
+    /* Céu e manteiga OLED: preto puro, cartões escuros tingidos; o pastel vira o destaque */
+    {TRUE, 0xFF000000, 0xFF0C1116, 0x14FFFFFF, 0xFFE2EEF8, 0xFF9DB7CC, 0xFFF4E3A8, 0xFF1B3142, 0xFF2E2610, 0xFFF2AFA6, 0xFF92D2B5, 0xFF1B3142, 0xFF000000, 0xFF000000,
+     0xFF12222F, 0xFF1B3142, 0xFFE2EEF8, 0xFF9DB7CC, 0xFFF4E3A8, 0xFF2E2610, 0xFF0E2119, 0xFF2B1513},
 };
-enum { P_LIGHT, P_GRUVBOX, P_OLED, P_TOKYO, P_NORD, P_GRUVBOX_OLED };
+enum { P_LIGHT, P_OLED, P_FIRST_PASTEL };
 
 static GtkCssProvider *provider = NULL;
 static const FinPalette *current = &PALETTES[P_LIGHT];
@@ -33,12 +52,9 @@ const FinPalette *theme_palette(void) { return current; }
 const FinPalette *theme_palette_for(ThemeId t, gboolean system_dark) {
     switch (t) {
     case THEME_LIGHT: return &PALETTES[P_LIGHT];
-    case THEME_GRUVBOX: return &PALETTES[P_GRUVBOX];
-    case THEME_GRUVBOX_OLED: return &PALETTES[P_GRUVBOX_OLED];
     case THEME_OLED: return &PALETTES[P_OLED];
-    case THEME_TOKYO: return &PALETTES[P_TOKYO];
-    case THEME_NORD: return &PALETTES[P_NORD];
-    default: return system_dark ? &PALETTES[P_OLED] : &PALETTES[P_LIGHT];
+    case THEME_AUTO: case THEME_COUNT: return system_dark ? &PALETTES[P_OLED] : &PALETTES[P_LIGHT];
+    default: return &PALETTES[P_FIRST_PASTEL + (t - THEME_FIRST_PASTEL)];
     }
 }
 
@@ -333,6 +349,37 @@ static char *build_extra(const FinPalette *p) {
         ".fin-comfy .fin-row { padding: 14px 16px; }\n"
         ".fin-comfy button.fin-line { padding: 12px 8px; }\n",
         accent, accent2, muted, text, stat, sol, border, track);
+    /* Lançamentos em pílula (como no Android): Lista | Calendário numa pílula, o mês numa pílula larga com as setas
+     * dentro e a pílula "Filtros". A opção ativa usa a cor do tema; nos pastel claros, o pastel com texto escuro. */
+    g_autofree char *sel = css(p->sel ? p->sel : p->accent), *on_sel = css(p->sel ? p->on_sel : p->on_accent);
+    g_string_append_printf(g,
+        ".fin-segment { background-color: %3$s; border-radius: 99px; padding: 4px; }\n"
+        ".fin-segment > togglebutton.fin-seg { border-radius: 99px; padding: 6px 14px; min-height: 0; background: none; border: none;"
+        " box-shadow: none; color: %5$s; font-weight: 650; }\n"
+        ".fin-segment > togglebutton.fin-seg:hover { background-color: alpha(%4$s, 0.08); }\n"
+        ".fin-segment > togglebutton.fin-seg:checked { background-color: %1$s; color: %2$s; }\n"
+        ".fin-monthpill { background-color: %3$s; border-radius: 99px; padding: 3px; }\n"
+        ".fin-monthpill > button.fin-round { background-color: %6$s; color: %4$s; min-width: 40px; min-height: 40px; }\n"
+        ".fin-monthpill > button.fin-round:hover { background-color: alpha(%6$s, 0.75); }\n"
+        "button.fin-filterpill { border-radius: 99px; padding: 8px 16px 8px 14px; min-height: 30px; background-color: %3$s; color: %4$s;"
+        " border: none; box-shadow: none; font-weight: 650; }\n"
+        "button.fin-filterpill:hover { background-color: alpha(%4$s, 0.12); }\n"
+        "button.fin-filterpill.on { background-color: %1$s; color: %2$s; }\n"
+        ".fin-round.on { background-color: %1$s; color: %2$s; }\n",
+        sel, on_sel, accent2, text, muted, sol);
+    if (p->hero) {
+        /* temas pastel: topo do Início em cor sólida (sem brilho), com o texto escuro do tema (ou claro, no OLED) */
+        g_autofree char *hero = css(p->hero), *inner = css(p->hero_inner), *ht = css(p->hero_text), *hm = css(p->hero_muted),
+                        *in = css(p->in_bg), *out = css(p->out_bg);
+        g_string_append_printf(g,
+            ".fin-card.fin-hero { background-color: %1$s; background-image: none; border-color: transparent; color: %3$s;"
+            " box-shadow: 0 10px 28px alpha(%1$s, 0.45); }\n"
+            ".fin-card.fin-hero .fin-muted, .fin-card.fin-hero .fin-eyebrow { color: %4$s; }\n"
+            ".fin-card.fin-hero .fin-soft, .fin-card.fin-hero .fin-stat, .fin-card.fin-hero .fin-stat-soft { background-color: %2$s; }\n"
+            ".fin-stat.fin-in, .fin-stat-soft.fin-in { background-color: %5$s; }\n"
+            ".fin-stat.fin-out, .fin-stat-soft.fin-out { background-color: %6$s; }\n",
+            hero, inner, ht, hm, in, out);
+    }
     return g_string_free(g, FALSE);
 }
 
@@ -359,10 +406,11 @@ void theme_apply(ThemeId t) {
 }
 
 void theme_swatch(ThemeId t, guint32 *a, guint32 *b) {
-    /* na ordem de ThemeId: Sistema, Claro, Gruvbox, OLED Cinza, Gruvbox OLED, Tokyo Night, Nord */
+    /* na ordem de ThemeId: Sistema, Claro, OLED Cinza e os pastel (claro, OLED) */
     static const guint32 S[THEME_COUNT][2] = {
-        {0xFFD9E5FF, 0xFF181A1F}, {0xFFEEF4FF, 0xFF3A5FC8}, {0xFF282828, 0xFF83A598},
-        {0xFF181A1F, 0xFF8AA8FF}, {0xFF000000, 0xFF83A598}, {0xFF1A1B26, 0xFF7AA2F7}, {0xFF2E3440, 0xFF88C0D0},
+        {0xFFD9E5FF, 0xFF181A1F}, {0xFFEEF4FF, 0xFF3A5FC8}, {0xFF181A1F, 0xFF8AA8FF},
+        {0xFFCFD2F5, 0xFFB9BDF0}, {0xFF000000, 0xFFB9BDF0}, {0xFFCFE5D6, 0xFFA9D3B8}, {0xFF000000, 0xFFA9D3B8},
+        {0xFFF6D9C9, 0xFFF1C3AB}, {0xFF000000, 0xFFF1C3AB}, {0xFFCFE3F2, 0xFFF4E3A8}, {0xFF000000, 0xFFF4E3A8},
     };
     *a = S[t][0];
     *b = S[t][1];

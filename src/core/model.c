@@ -17,8 +17,13 @@ gboolean kind_parse(const char *s, Kind *out) {
     return FALSE;
 }
 
-static const char *const THEME_JSON[THEME_COUNT] = {"auto", "light", "gruvbox", "oledGray", "gruvboxOled", "tokyo", "nord"};
-static const char *const THEME_LABEL[THEME_COUNT] = {"Sistema", "Claro", "Gruvbox", "OLED Cinza", "Gruvbox OLED", "Tokyo Night", "Nord"};
+static const char *const THEME_JSON[THEME_COUNT] = {
+    "auto", "light", "oledGray", "lavanda", "lavandaOled", "salvia", "salviaOled", "pessego", "pessegoOled", "ceu", "ceuOled",
+};
+static const char *const THEME_LABEL[THEME_COUNT] = {
+    "Sistema", "Claro", "OLED Cinza", "Lavanda", "Lavanda OLED", "Sálvia", "Sálvia OLED",
+    "Pêssego", "Pêssego OLED", "Céu e manteiga", "Céu e manteiga OLED",
+};
 
 const char *theme_json(ThemeId t) { return THEME_JSON[t]; }
 const char *theme_label(ThemeId t) { return THEME_LABEL[t]; }
@@ -26,6 +31,9 @@ const char *theme_label(ThemeId t) { return THEME_LABEL[t]; }
 ThemeId theme_parse(const char *s) {
     if (!s) return THEME_AUTO;
     if (strcmp(s, "dark") == 0) return THEME_OLED; /* nome antigo do PWA */
+    /* Gruvbox, Gruvbox OLED, Tokyo Night e Nord saíram (como no Android): eram escuros, viram OLED Cinza */
+    static const char *const OLD_DARK[] = {"gruvbox", "gruvboxOled", "tokyo", "nord"};
+    for (guint i = 0; i < G_N_ELEMENTS(OLD_DARK); i++) if (strcmp(s, OLD_DARK[i]) == 0) return THEME_OLED;
     /* o Material You saiu (como no Android 1.6): vira Claro, o tema mais parecido, e não Sistema,
      * que poderia deixar a janela escura de repente */
     if (strcmp(s, "materialBlue") == 0) return THEME_LIGHT;

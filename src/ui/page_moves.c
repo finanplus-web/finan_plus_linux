@@ -709,18 +709,40 @@ static GtkWidget *round_btn(const char *icon, const char *tip, FinFn fn, gpointe
     return b;
 }
 
+/* pílula "Filtros" (período livre e situação): destacada quando há algo fora do mês inteiro */
+static GtkWidget *filter_pill(void) {
+    GtkWidget *b = w_button("Filtros", "tune", "fin-filterpill", open_filters, NULL, NULL);
+    gtk_widget_set_tooltip_text(b, "Período e filtros");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(b), GTK_ACCESSIBLE_PROPERTY_LABEL, "Período e filtros", -1);
+    gtk_widget_set_valign(b, GTK_ALIGN_CENTER);
+    return b;
+}
+
+/* ‹ Outubro de 2026 › numa pílula larga, com as setas dentro; devolve a pílula e põe o rótulo em [label] */
+static GtkWidget *month_pill(GtkWidget **label) {
+    GtkWidget *pill = w_hbox(4);
+    gtk_widget_add_css_class(pill, "fin-monthpill");
+    gtk_widget_set_hexpand(pill, TRUE);
+    w_add(pill, round_btn("chevron-left", "Mês anterior", shift, GINT_TO_POINTER(-1)));
+    GtkWidget *l = *label = w_label("", "heading");
+    gtk_label_set_xalign(GTK_LABEL(l), 0.5f);
+    gtk_label_set_ellipsize(GTK_LABEL(l), PANGO_ELLIPSIZE_END);
+    gtk_widget_set_hexpand(l, TRUE);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(l), GTK_ACCESSIBLE_PROPERTY_LABEL, "Período", -1);
+    w_add(pill, l);
+    w_add(pill, round_btn("chevron-right", "Próximo mês", shift, GINT_TO_POINTER(1)));
+    return pill;
+}
+
 /* a mesma barra ‹ mês › usada em Relatórios: muda o período das duas telas */
 GtkWidget *period_bar_new(void) {
     const Filters *f = &APP->filters;
-    GtkWidget *bar = w_hbox(6);
-    w_add(bar, round_btn("chevron-left", "Mês anterior", shift, GINT_TO_POINTER(-1)));
+    GtkWidget *bar = w_hbox(8);
+    GtkWidget *l = NULL;
+    w_add(bar, month_pill(&l));
     g_autofree char *label = period_label(f->from, f->to);
-    GtkWidget *l = w_label(label, "title-4");
-    gtk_label_set_xalign(GTK_LABEL(l), 0.5f);
-    gtk_widget_set_hexpand(l, TRUE);
-    w_add(bar, l);
-    w_add(bar, round_btn("chevron-right", "Próximo mês", shift, GINT_TO_POINTER(1)));
-    GtkWidget *tune = round_btn("tune", "Período e filtros", open_filters, NULL);
+    gtk_label_set_text(GTK_LABEL(l), label);
+    GtkWidget *tune = filter_pill();
     if (filters_custom()) gtk_widget_add_css_class(tune, "on");
     w_add(bar, tune);
     return bar;
@@ -740,7 +762,7 @@ static GtkWidget *view_btn(const char *icon, const char *label, int which) {
     adw_button_content_set_icon_name(ADW_BUTTON_CONTENT(c), n);
     adw_button_content_set_label(ADW_BUTTON_CONTENT(c), label);
     gtk_button_set_child(GTK_BUTTON(b), c);
-    gtk_widget_add_css_class(b, "fin-pill");
+    gtk_widget_add_css_class(b, "fin-seg");
     g_signal_connect(b, "toggled", G_CALLBACK(on_view), GINT_TO_POINTER(which));
     return b;
 }
@@ -801,16 +823,9 @@ GtkWidget *page_moves_new(void) {
     gtk_widget_set_margin_top(panel, 12);
     gtk_widget_set_margin_bottom(panel, 18);
 
-    GtkWidget *pbar = M.pbar = w_hbox(6);
-    w_add(pbar, round_btn("chevron-left", "Mês anterior", shift, GINT_TO_POINTER(-1)));
-    M.period_label = w_label("", "title-4");
-    gtk_label_set_xalign(GTK_LABEL(M.period_label), 0.5f);
-    gtk_label_set_ellipsize(GTK_LABEL(M.period_label), PANGO_ELLIPSIZE_END);
-    gtk_widget_set_hexpand(M.period_label, TRUE);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(M.period_label), GTK_ACCESSIBLE_PROPERTY_LABEL, "Período", -1);
-    w_add(pbar, M.period_label);
-    w_add(pbar, round_btn("chevron-right", "Próximo mês", shift, GINT_TO_POINTER(1)));
-    M.tune = round_btn("tune", "Período e filtros", open_filters, NULL);
+    GtkWidget *pbar = M.pbar = w_hbox(8);
+    w_add(pbar, month_pill(&M.period_label));
+    M.tune = filter_pill();
     w_add(pbar, M.tune);
     w_add(panel, pbar);
 

@@ -11,6 +11,9 @@ G_BEGIN_DECLS
 typedef struct {
     gboolean dark;
     guint32 bg, surface, border, text, muted, accent, accent2, on_accent, red, green, track, glow_a, glow_b;
+    /* Temas pastel (0 = desenho padrão): topo do Início em cor sólida suave, a opção ativa dos seletores em pílula,
+     * e os fundos de entrada e saída. Os mesmos do Android (Theme.kt). */
+    guint32 hero, hero_inner, hero_text, hero_muted, sel, on_sel, in_bg, out_bg;
 } FinPalette;
 
 void theme_apply(ThemeId t);

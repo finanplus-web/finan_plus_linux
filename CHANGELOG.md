@@ -1,5 +1,22 @@
 # Changelog — Finan+ para Linux
 
+## Não lançado — Temas pastel e Lançamentos em pílula
+
+### Para quem usa
+
+- **Temas pastel** (os mesmos do Android e do web): Gruvbox, Gruvbox OLED, Tokyo Night e Nord saíram. No lugar entraram **Lavanda**, **Sálvia**, **Pêssego** e **Céu e manteiga**, cada um em versão clara e OLED. No claro, o cartão do saldo no Início fica num tom pastel sólido com o texto escuro do tema. No OLED, o fundo é preto puro, os cartões ficam num escuro tingido com a cor do tema e o pastel vira o destaque. Sistema, Claro e OLED Cinza não mudam. Quem usava um tema que saiu passa para OLED Cinza, inclusive ao restaurar um backup. Em Ajustes › Aparência, cada tema pastel aparece ao lado da versão OLED.
+- **Lançamentos em pílula, nas cores do tema** (como no Android): **Lista | Calendário** numa pílula, o mês numa pílula larga com as setas dentro e o botão de período virou a pílula **Filtros**. A opção ativa usa a cor do tema. Vale também para o período em Resumo.
+
+### Por dentro
+
+| Arquivo | Mudança |
+|---|---|
+| `src/core/model.h`, `model.c` | `ThemeId` com os temas pastel (ids do Android); `gruvbox`, `gruvboxOled`, `tokyo` e `nord` viram `oledGray` |
+| `src/ui/theme.h`, `theme.c` | Paletas pastel; `FinPalette` com `hero`, `sel`, `in_bg` e `out_bg`; CSS do topo pastel e das pílulas (`.fin-seg`, `.fin-monthpill`, `.fin-filterpill`) |
+| `src/ui/page_moves.c` | `month_pill` e `filter_pill`, usados em Lançamentos e no Resumo |
+| `src/ui/page_settings.c` | Seletor de tema com cada pastel ao lado da versão OLED |
+| `tests/test_core.c`, `test_store.c` | `/model/theme-ids` com os temas novos e a migração dos antigos |
+
 ## Não lançado — Transferência, reserva para metas, estorno e anotações
 
 ### Para quem usa
