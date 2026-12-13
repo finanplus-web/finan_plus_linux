@@ -12,6 +12,7 @@
 #include "core/report.h"
 #include "core/features.h"
 #include "core/donation.h"
+#include "core/debts.h"
 #include <string.h>
 
 #ifndef DICT_PATH
@@ -1479,6 +1480,44 @@ static void test_accumulated(void) {
     g_assert_cmpint(a.closing, ==, 122000);
 }
 
+/* ---- dívidas (Android 1.18, Debts.kt) */
+static char *plain_money(Cents c) { return money_fmt(c); }
+
+static void test_debts(void) {
+    g_autoptr(AppState) s = app_state_new();
+    for (int i = 1; i <= 3; i++) {
+        g_autofree char *id = g_strdup_printf("p%d", i), *date = g_strdup_printf("2026-%02d-10", 10 + i - 1), *desc = g_strdup_printf("Empréstimo banco (%d/10)", i);
+        Tx *t = mk(id, KIND_EXPENSE, 12140, date, i == 1, NULL, NULL, NULL, "Dívidas");
+        tx_set_str(&t->desc, desc);
+        tx_set_str(&t->group_id, "g1");
+        t->parcel_n = i;
+        t->parcel_total = 10;
+        g_ptr_array_add(s->txs, t);
+    }
+    /* antigo "Financiamento", sem parcelamento: agrupa pela descrição; já quitado */
+    Tx *f = mk("f1", KIND_EXPENSE, 50000, "2026-09-01", TRUE, NULL, NULL, NULL, "Financiamento");
+    tx_set_str(&f->desc, "Moto");
+    g_ptr_array_add(s->txs, f);
+    g_ptr_array_add(s->txs, mk("x", KIND_EXPENSE, 999, "2026-10-01", FALSE, NULL, NULL, NULL, "Mercado"));
+    g_assert_true(debt_is_category("Empréstimos"));
+    g_assert_false(debt_is_category("Mercado"));
+    g_autoptr(GPtrArray) d = debts_list(s);
+    g_assert_cmpuint(d->len, ==, 2);
+    const Debt *a = d->pdata[0];
+    g_assert_cmpstr(a->name, ==, "Empréstimo banco");
+    g_assert_cmpint(a->paid_count, ==, 1);
+    g_assert_cmpint(a->pending_count, ==, 2);
+    g_assert_cmpint(a->total_count, ==, 10);
+    g_assert_cmpint(a->pending_total, ==, 24280);
+    g_assert_cmpstr(a->next->id, ==, "p2");
+    g_assert_true(debt_done((const Debt *)d->pdata[1]));
+    g_autofree char *sum = debts_summary(s, plain_money);
+    g_assert_cmpstr(sum, ==, "1 dívida · parcela de R$ 121,40 em 10/11");
+    OpErr e = {0};
+    g_assert_false(ops_add_category(s, KIND_EXPENSE, "Empréstimo", &e));
+    g_assert_cmpstr(e.title, ==, "Nome reservado");
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     /* JSON e dinheiro (4) */
@@ -1570,5 +1609,6 @@ int main(int argc, char **argv) {
     g_test_add_func("/donation/pix-code", test_donation);
     g_test_add_func("/notify/select-rules", test_notify_select);
     g_test_add_func("/balance/accumulated", test_accumulated);
+    g_test_add_func("/debts/list-summary", test_debts);
     return g_test_run();
 }

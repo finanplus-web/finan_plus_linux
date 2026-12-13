@@ -40,6 +40,7 @@ void lock_page_reset(void);
 
 /* editores (diálogos) — id NULL = novo */
 void editor_tx(Kind kind, const char *id);
+void editor_tx_category(Kind kind, const char *category);
 /* lançamento novo já com a data [on] (calendário); numa data futura começa pendente */
 void editor_tx_on(Kind kind, Day on, const char *id);
 void editor_goal(const char *id);

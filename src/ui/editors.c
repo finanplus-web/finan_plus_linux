@@ -433,6 +433,16 @@ static void on_date_changed(GtkEditable *ed, TxEd *e) {
 
 void editor_tx(Kind kind, const char *id) { editor_tx_on(kind, id ? DAY_NONE : APP->today, id); }
 
+/* categoria já escolhida num lançamento novo (ex.: "Nova dívida" abre em Dívidas) */
+static char *preset_category;
+
+void editor_tx_category(Kind kind, const char *category) {
+    g_free(preset_category);
+    preset_category = g_strdup(category);
+    editor_tx_on(kind, APP->today, NULL);
+    g_clear_pointer(&preset_category, g_free);
+}
+
 void editor_tx_on(Kind kind, Day on, const char *id) {
     const AppState *s = APP->state;
     if (on == DAY_NONE) on = APP->today;
@@ -516,7 +526,7 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     /* categoria, data e descrição (opcional) */
     GtkWidget *gm = group(f->content, NULL);
     g_autoptr(GPtrArray) cats = cats_with(e->kind, tx ? tx->category : NULL);
-    e->cat = combo_of("Categoria", cats, tx ? tx->category : app_first_category(s, e->kind));
+    e->cat = combo_of("Categoria", cats, tx ? tx->category : preset_category ? preset_category : app_first_category(s, e->kind));
     adw_combo_row_set_expression(ADW_COMBO_ROW(e->cat), gtk_property_expression_new(GTK_TYPE_STRING_OBJECT, NULL, "string"));
     adw_combo_row_set_enable_search(ADW_COMBO_ROW(e->cat), TRUE);
     gadd(gm, e->cat);
