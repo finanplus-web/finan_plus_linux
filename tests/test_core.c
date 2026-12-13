@@ -1365,6 +1365,47 @@ static void test_160_safe_total(void) {
     g_assert_null(backup_parse(j, -1, NULL, NULL));
 }
 
+/* ---- avisos sob medida (Android 1.17, NotifyRules) */
+static void test_notify_select(void) {
+    g_autoptr(AppState) s = app_state_new();
+    g_ptr_array_add(s->txs, mk("atrasada", KIND_EXPENSE, 100, "2026-12-10", FALSE, NULL, NULL, NULL, NULL));
+    g_ptr_array_add(s->txs, mk("hoje", KIND_EXPENSE, 200, "2026-12-14", FALSE, NULL, NULL, NULL, NULL));
+    g_ptr_array_add(s->txs, mk("em3", KIND_EXPENSE, 300, "2026-12-17", FALSE, NULL, NULL, NULL, NULL));
+    g_ptr_array_add(s->txs, mk("receber", KIND_INCOME, 400, "2026-12-14", FALSE, NULL, NULL, NULL, NULL));
+    Day today = D("2026-12-14"); /* segunda-feira */
+    g_assert_cmpint(day_weekday(today), ==, 1);
+    NotifyOptions o;
+    notify_options_default(&o);
+    g_autoptr(GPtrArray) a = notify_select(s, today, &o);
+    g_assert_cmpuint(a->len, ==, 3);
+    o.days_before = 3;
+    g_autoptr(GPtrArray) b = notify_select(s, today, &o);
+    g_assert_cmpuint(b->len, ==, 4);
+    o.overdue = FALSE;
+    o.income = FALSE;
+    g_autoptr(GPtrArray) c = notify_select(s, today, &o);
+    g_assert_cmpuint(c->len, ==, 2);
+    notify_options_default(&o);
+    o.weekdays = 0xC0u; /* só fins de semana: na segunda, só o que vence hoje */
+    g_autoptr(GPtrArray) d = notify_select(s, today, &o);
+    g_assert_cmpuint(d->len, ==, 2);
+    for (guint i = 0; i < d->len; i++) g_assert_cmpint(((Reminder *)d->pdata[i])->date, ==, today);
+    o.today_any = FALSE;
+    g_autoptr(GPtrArray) e = notify_select(s, today, &o);
+    g_assert_cmpuint(e->len, ==, 0);
+    g_autofree char *l1 = notify_days_label(NOTIFY_ALL_DAYS), *l2 = notify_days_label(0x3Eu), *l3 = notify_days_label(0xC0u),
+                    *l4 = notify_days_label((1u << 1) | (1u << 3) | (1u << 5)), *l5 = notify_days_label(0);
+    g_assert_cmpstr(l1, ==, "Todos os dias");
+    g_assert_cmpstr(l2, ==, "Dias úteis");
+    g_assert_cmpstr(l3, ==, "Fins de semana");
+    g_assert_cmpstr(l4, ==, "Seg, Qua, Sex");
+    g_assert_cmpstr(l5, ==, "Nenhum dia");
+    g_autofree char *b0 = notify_days_before_label(0), *b1 = notify_days_before_label(1), *b5 = notify_days_before_label(5);
+    g_assert_cmpstr(b0, ==, "Só no dia do vencimento");
+    g_assert_cmpstr(b1, ==, "1 dia antes");
+    g_assert_cmpstr(b5, ==, "5 dias antes");
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     /* JSON e dinheiro (4) */
@@ -1452,5 +1493,6 @@ int main(int argc, char **argv) {
     g_test_add_func("/v160/limits", test_160_limits);
     g_test_add_func("/v160/upcoming", test_160_upcoming);
     g_test_add_func("/v160/safe-total", test_160_safe_total);
+    g_test_add_func("/notify/select-rules", test_notify_select);
     return g_test_run();
 }

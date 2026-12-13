@@ -12,10 +12,30 @@
 
 G_BEGIN_DECLS
 
+/* Avisos sob medida (Android 1.17, NotifyRules.kt): o que entra no aviso diário e em que dias ele sai */
+typedef struct {
+    gboolean bills;      /* contas a pagar que vencem dentro da antecedência */
+    gboolean overdue;    /* contas a pagar já vencidas */
+    gboolean income;     /* valores a receber */
+    gboolean invoices;   /* faturas de cartão */
+    int days_before;     /* 0 = só no dia; NOTIFY_DAYS_BEFORE_OPTIONS */
+    guint weekdays;      /* bit d (1 = segunda … 7 = domingo) ligado = o aviso sai nesse dia */
+    gboolean today_any;  /* fora dos dias escolhidos, avisa mesmo assim o que vence no próprio dia */
+} NotifyOptions;
+
+#define NOTIFY_ALL_DAYS 0xFEu
+extern const int NOTIFY_DAYS_BEFORE_OPTIONS[6];
+void notify_options_default(NotifyOptions *o);
+/* "Todos os dias", "Dias úteis", "Fins de semana", "Seg, Qua, Sex" ou "Nenhum dia". g_free */
+char *notify_days_label(guint weekdays);
+/* "Só no dia do vencimento", "1 dia antes", "N dias antes". g_free */
+char *notify_days_before_label(int n);
+
 typedef struct {
     char *pin_hash;           /* "" = sem PIN */
     gboolean notifications;   /* avisos de vencimento */
     gboolean notify_on_login; /* também ao entrar na sessão (arquivo de início automático) */
+    NotifyOptions notify;
     gboolean assist_category;
     gboolean assist_tips;
     gboolean assist_ask;

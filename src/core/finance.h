@@ -6,6 +6,7 @@
  */
 #pragma once
 #include "model.h"
+#include "prefs.h"
 
 G_BEGIN_DECLS
 
@@ -110,6 +111,9 @@ GPtrArray *upcoming_dues(const AppState *s, Day today, int limit);
 /* Próximo compromisso (conta pendente ou fatura em aberto); NULL se não houver. reminder_free. */
 Reminder *next_due(const AppState *s, Day today);
 void reminder_free(Reminder *r);
+/* Aviso diário sob medida (Android NotifyRules.select): os tipos escolhidos, com a antecedência escolhida;
+ * fora dos dias da semana escolhidos, só o que vence hoje (se today_any) ou nada. Reminder* com free func. */
+GPtrArray *notify_select(const AppState *s, Day today, const NotifyOptions *o);
 
 /* ---- CSV (separador ";", BOM UTF-8, proteção contra fórmulas) ---- */
 char *csv_cell(const char *v);

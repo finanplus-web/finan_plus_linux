@@ -300,6 +300,81 @@ static void set_login(gboolean v) {
 
 static void test_notify(gpointer u) { (void)u; notify_check(TRUE); }
 
+/* avisos sob medida (Android 1.17): o que entra, com quanta antecedência e em que dias */
+static void set_n_bills(gboolean v) { APP->prefs->notify.bills = v; save_prefs(); }
+static void set_n_overdue(gboolean v) { APP->prefs->notify.overdue = v; save_prefs(); }
+static void set_n_income(gboolean v) { APP->prefs->notify.income = v; save_prefs(); }
+static void set_n_invoices(gboolean v) { APP->prefs->notify.invoices = v; save_prefs(); }
+static void set_n_today(gboolean v) { APP->prefs->notify.today_any = v; save_prefs(); }
+
+static void on_days_before(GObject *row, GParamSpec *ps, gpointer u) {
+    (void)ps; (void)u;
+    guint i = adw_combo_row_get_selected(ADW_COMBO_ROW(row));
+    if (i >= G_N_ELEMENTS(NOTIFY_DAYS_BEFORE_OPTIONS)) return;
+    APP->prefs->notify.days_before = NOTIFY_DAYS_BEFORE_OPTIONS[i];
+    save_prefs();
+}
+
+static void on_weekday(GtkToggleButton *b, gpointer u) {
+    int d = GPOINTER_TO_INT(u);
+    if (gtk_toggle_button_get_active(b)) APP->prefs->notify.weekdays |= 1u << d;
+    else APP->prefs->notify.weekdays &= ~(1u << d);
+    save_prefs();
+    GtkWidget *lbl = g_object_get_data(G_OBJECT(b), "days-label");
+    g_autofree char *t = notify_days_label(APP->prefs->notify.weekdays);
+    if (lbl) gtk_label_set_text(GTK_LABEL(lbl), t);
+}
+
+static GtkWidget *notify_custom(gboolean on) {
+    NotifyOptions *o = &APP->prefs->notify;
+    GtkWidget *box = w_vbox(10);
+    gtk_widget_set_sensitive(box, on);
+    w_add(box, w_eyebrow("O que avisar"));
+    GtkWidget *what = boxed();
+    switch_row(what, "Contas a pagar", "As que vencem dentro da antecedência escolhida", o->bills, set_n_bills);
+    switch_row(what, "Contas atrasadas", "Vencidas e ainda não pagas", o->overdue, set_n_overdue);
+    switch_row(what, "Valores a receber", "Os do dia e os atrasados", o->income, set_n_income);
+    switch_row(what, "Faturas de cartão", "Faturas fechadas a pagar", o->invoices, set_n_invoices);
+    w_add(box, what);
+    w_add(box, w_eyebrow("Quando avisar"));
+    GtkWidget *when = boxed();
+    const char *labels[G_N_ELEMENTS(NOTIFY_DAYS_BEFORE_OPTIONS)];
+    char *owned[G_N_ELEMENTS(NOTIFY_DAYS_BEFORE_OPTIONS)];
+    int sel = 2;
+    for (guint i = 0; i < G_N_ELEMENTS(NOTIFY_DAYS_BEFORE_OPTIONS); i++) {
+        owned[i] = notify_days_before_label(NOTIFY_DAYS_BEFORE_OPTIONS[i]);
+        labels[i] = owned[i];
+        if (NOTIFY_DAYS_BEFORE_OPTIONS[i] == o->days_before) sel = (int)i;
+    }
+    GtkWidget *ante = row_combo("Antecedência", labels, (int)G_N_ELEMENTS(labels), sel);
+    for (guint i = 0; i < G_N_ELEMENTS(owned); i++) g_free(owned[i]);
+    g_signal_connect(ante, "notify::selected", G_CALLBACK(on_days_before), NULL);
+    gtk_list_box_append(GTK_LIST_BOX(when), ante);
+    g_autofree char *dl = notify_days_label(o->weekdays);
+    GtkWidget *pills = w_hbox(4);
+    gtk_widget_add_css_class(pills, "fin-segment");
+    gtk_widget_set_halign(pills, GTK_ALIGN_START);
+    static const char *const SHORT[8] = {"", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"};
+    GtkWidget *summary = w_label(dl, "fin-muted caption");
+    for (int d = 1; d <= 7; d++) {
+        GtkWidget *b = gtk_toggle_button_new_with_label(SHORT[d]);
+        gtk_widget_add_css_class(b, "fin-seg");
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(b), (o->weekdays & (1u << d)) != 0);
+        g_object_set_data(G_OBJECT(b), "days-label", summary);
+        g_signal_connect(b, "toggled", G_CALLBACK(on_weekday), GINT_TO_POINTER(d));
+        w_add(pills, b);
+    }
+    switch_row(when, "Nos outros dias, avisar o que vence hoje", "Fora dos dias escolhidos, só o que vence no próprio dia", o->today_any, set_n_today);
+    w_add(box, when);
+    /* dias da semana em pílulas, com o resumo embaixo ("Dias úteis", "Seg, Qua, Sex"...) */
+    GtkWidget *dbox = w_vbox(4);
+    w_add(dbox, w_label("Dias da semana em que o aviso sai", "heading"));
+    w_add(dbox, pills);
+    w_add(dbox, summary);
+    w_add(box, dbox);
+    return box;
+}
+
 static GtkWidget *notifications(void) {
     GtkWidget *content;
     gboolean on = APP->prefs->notifications;
@@ -309,9 +384,10 @@ static GtkWidget *notifications(void) {
     GtkWidget *lr = switch_row(list, "Avisar também ao entrar na sessão", "Verifica os vencimentos ao ligar o computador, mesmo com o Finan+ fechado",
                                notify_autostart_enabled(), set_login);
     gtk_widget_set_sensitive(lr, on);
-    GtkWidget *t = manage_row(list, "Testar", "Mostra agora o aviso com os vencimentos dos próximos 2 dias");
+    GtkWidget *t = manage_row(list, "Testar", "Mostra agora o aviso de hoje, com as escolhas abaixo");
     suffix(t, w_pill("Avisar agora", test_notify, NULL, NULL));
     w_add(content, list);
+    w_add(content, notify_custom(on));
     w_add(content, note("Os avisos usam as notificações da área de trabalho. Com “Ocultar valores” ligado, mostram só os nomes."));
     return card;
 }
