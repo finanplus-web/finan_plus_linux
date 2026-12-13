@@ -70,6 +70,7 @@ static const SectionInfo SECTIONS[] = {
     {"aparencia", "palette", "blue", "Personalização"},
     {"avisos", "notifications", "orange", "Personalização"},
     {"recursos", "category", "purple", "Personalização"},
+    {"saldo", "account-balance", "blue", "Planejamento e automação"},
     {"assistente", "auto-awesome", "purple", "Planejamento e automação"},
     {"recorrencias", "repeat", "teal", "Planejamento e automação"},
     {"privacidade", "shield", "green", "Segurança e dados"},
@@ -446,6 +447,23 @@ static GtkWidget *features(void) {
     return card;
 }
 
+/* ---------------------------------------------------------------- cálculo do saldo (Android 1.18) */
+
+static void set_accumulate(gboolean v) { APP->prefs->accumulate_balance = v; save_prefs(); later_refresh(); }
+
+static GtkWidget *balance_calc(void) {
+    GtkWidget *content;
+    gboolean on = APP->prefs->accumulate_balance;
+    GtkWidget *card = section_begin("saldo", "Cálculo do saldo", on ? "Saldo acumulado entre os meses" : "Cada mês com o seu saldo", &content);
+    GtkWidget *list = boxed();
+    switch_row(list, "Acumular saldo entre os meses",
+               "Ligado, Lançamentos e o Resumo mostram também o saldo acumulado: o saldo inicial das contas e o que sobrou dos meses anteriores. "
+               "Desligado, cada mês mostra só o que entrou e saiu nele.", on, set_accumulate);
+    w_add(content, list);
+    w_add(content, note("Vale só neste computador, como no app Android."));
+    return card;
+}
+
 /* ---------------------------------------------------------------- assistente */
 
 static void set_a_cat(gboolean v) { APP->prefs->assist_category = v; save_prefs(); later_refresh(); }
@@ -748,7 +766,7 @@ void page_settings_refresh(void) {
     w_add(body, head);
     split_mode = APP->layout != LAYOUT_NARROW;
     /* na ordem de SECTIONS */
-    GtkWidget *cards[N_SECTIONS] = {appearance(), notifications(), features(), assistant(), recurring(), privacy(), data(), about()};
+    GtkWidget *cards[N_SECTIONS] = {appearance(), notifications(), features(), balance_calc(), assistant(), recurring(), privacy(), data(), about()};
     if (split_mode) {
         int sel = section_index(selected ? selected : "aparencia");
         GtkWidget *split = w_hbox(18);

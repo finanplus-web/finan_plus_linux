@@ -382,6 +382,33 @@ static GtkWidget *sum_col(const char *label, Cents v, const char *cls, const cha
     return b;
 }
 
+/* Saldo acumulado entre os meses (Android 1.18): o que vem dos meses anteriores e o saldo no fim do período */
+GtkWidget *accumulated_card(void) {
+    if (!APP->prefs->accumulate_balance) return NULL;
+    Accumulated a;
+    accumulated_balance(APP->state, APP->filters.from, APP->filters.to, APP->today, &a);
+    GtkWidget *card = w_card("fin-flat");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(card), GTK_ACCESSIBLE_PROPERTY_LABEL, "Saldo acumulado", -1);
+    w_add(card, w_label(a.closing_forecast ? "Saldo acumulado previsto" : "Saldo acumulado", "fin-muted caption"));
+    GtkWidget *m = w_money(a.closing, a.closing < 0 ? "fin-money-mid fin-red" : "fin-money-mid fin-accent");
+    gtk_label_set_xalign(GTK_LABEL(m), 0);
+    w_add(card, m);
+    GtkWidget *row = w_hbox(8);
+    gtk_widget_set_margin_top(row, 4);
+    GtkWidget *l = w_label(a.carried_forecast ? "Previsto vindo dos meses anteriores" : "Vindo dos meses anteriores", "fin-muted caption");
+    gtk_widget_set_hexpand(l, TRUE);
+    gtk_label_set_xalign(GTK_LABEL(l), 0);
+    w_add(row, l);
+    w_add(row, w_money(a.carried, a.carried < 0 ? "fin-red heading" : "heading"));
+    w_add(card, row);
+    GtkWidget *n = w_label_wrap(a.closing_forecast ? "Saldo das contas previsto para o fim do período, com o saldo inicial, o que sobrou dos meses anteriores e o que ainda está pendente."
+                                                   : "Saldo das contas no fim do período, com o saldo inicial e o que sobrou dos meses anteriores.",
+                                "fin-muted caption");
+    gtk_widget_set_margin_top(n, 4);
+    w_add(card, n);
+    return card;
+}
+
 static void build_totals(void) {
     w_clear(M.totals);
     Flow f = flow_of(M.items);
@@ -411,6 +438,8 @@ static void build_totals(void) {
         w_add(card, nl);
     }
     w_add(M.totals, card);
+    GtkWidget *acc = accumulated_card();
+    if (acc) w_add(M.totals, acc);
 }
 
 /* ---------------------------------------------------------------- pendentes do período (janelas largas) */

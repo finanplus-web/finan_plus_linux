@@ -74,6 +74,7 @@ Prefs *prefs_load(const char *dir) {
     p->notifications = get_bool(k, "avisos", TRUE);
     p->notify_on_login = get_bool(k, "avisos_ao_entrar", FALSE);
     notify_options_default(&p->notify);
+    p->accumulate_balance = get_bool(k, "saldo_acumulado", FALSE);
     p->notify.bills = get_bool(k, "avisos_contas", TRUE);
     p->notify.overdue = get_bool(k, "avisos_atrasadas", TRUE);
     p->notify.income = get_bool(k, "avisos_receber", TRUE);
@@ -115,6 +116,7 @@ gboolean prefs_save(Prefs *p, GError **error) {
     g_key_file_set_string(k, GROUP, "pin", p->pin_hash);
     g_key_file_set_boolean(k, GROUP, "avisos", p->notifications);
     g_key_file_set_boolean(k, GROUP, "avisos_ao_entrar", p->notify_on_login);
+    g_key_file_set_boolean(k, GROUP, "saldo_acumulado", p->accumulate_balance);
     g_key_file_set_boolean(k, GROUP, "avisos_contas", p->notify.bills);
     g_key_file_set_boolean(k, GROUP, "avisos_atrasadas", p->notify.overdue);
     g_key_file_set_boolean(k, GROUP, "avisos_receber", p->notify.income);

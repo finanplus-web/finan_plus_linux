@@ -457,3 +457,25 @@ GPtrArray *notify_select(const AppState *s, Day today, const NotifyOptions *o) {
     }
     return all;
 }
+
+void accumulated_balance(const AppState *s, Day from, Day to, Day today, Accumulated *out) {
+    memset(out, 0, sizeof *out);
+    if (from == DAY_NONE) {
+        for (guint i = 0; i < s->accounts->len; i++) out->carried += ((Account *)s->accounts->pdata[i])->initial;
+    } else if (from - 1 < today) {
+        out->carried = balance_on(s, from - 1);
+    } else {
+        out->carried = future_balance(s, from - 1, today);
+        out->carried_forecast = TRUE;
+    }
+    Day until = to;
+    if (until == DAY_NONE) {
+        until = today;
+        for (guint i = 0; i < s->txs->len; i++) until = MAX(until, ((Tx *)s->txs->pdata[i])->date);
+    }
+    if (until < today) out->closing = balance_on(s, until);
+    else {
+        out->closing = future_balance(s, until, today);
+        out->closing_forecast = until > today;
+    }
+}

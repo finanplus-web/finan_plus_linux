@@ -9,6 +9,7 @@
  * por dia), categorias e fluxo do dinheiro lado a lado e, embaixo, a evolução e o saldo acumulado.
  */
 #include "pages.h"
+#include "core/features.h"
 #include "charts.h"
 #include "pdf.h"
 #include "theme.h"
@@ -542,10 +543,13 @@ void page_reports_refresh(void) {
     Layout l = APP->layout;
     GtkWidget *top = any ? kpis(fl, l == LAYOUT_NARROW ? 1 : l == LAYOUT_MEDIUM ? 2 : 4) : summary();
     GtkWidget *flw = any ? flow_card(fl) : NULL;
-    GtkWidget *sim = what_if(), *cat = categories_card(), *mon = months_card(), *wl = wealth_card();
+    /* o atalho do simulador some com "Simulador" oculto em Recursos do app */
+    GtkWidget *sim = feature_visible(APP->state, FEATURE_SIMULATOR) ? what_if() : NULL, *cat = categories_card(), *mon = months_card(), *wl = wealth_card();
     w_add(body, top);
+    GtkWidget *acc = accumulated_card();
+    if (acc) w_add(body, acc);
     if (l == LAYOUT_NARROW) {
-        w_add(body, sim);
+        if (sim) w_add(body, sim);
         if (flw) w_add(body, flw);
         w_add(body, cat);
         w_add(body, mon);
@@ -563,7 +567,7 @@ void page_reports_refresh(void) {
     w_add(main_col, cat);
     w_add(main_col, mon);
     if (flw) w_add(side, flw);
-    w_add(side, sim);
+    if (sim) w_add(side, sim);
     w_add(side, wl);
     gtk_grid_attach(GTK_GRID(g), main_col, 0, 0, cols - 1, 1);
     gtk_grid_attach(GTK_GRID(g), side, cols - 1, 0, 1, 1);
