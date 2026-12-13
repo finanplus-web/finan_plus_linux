@@ -9,6 +9,7 @@
  */
 #include "pages.h"
 #include "core/features.h"
+#include "core/debts.h"
 #include "widgets.h"
 #include "core/finance.h"
 #include <string.h>
@@ -293,6 +294,59 @@ static GtkWidget *goals(void) {
     return c;
 }
 
+/* ---------------------------------------------------------------- dívidas (Android 1.18) */
+
+static void new_debt(gpointer u) {
+    (void)u;
+    /* "Dívidas" é a categoria das parcelas de empréstimo e financiamento: cria se ainda não existir */
+    if (!app_has_category(APP->state, KIND_EXPENSE, DEBT_CATEGORY)) {
+        OpErr err = {0};
+        if (ops_add_category(APP->state, KIND_EXPENSE, DEBT_CATEGORY, &err)) app_commit();
+    }
+    editor_tx_category(KIND_EXPENSE, DEBT_CATEGORY);
+}
+
+static void debt_clicked(GtkButton *b, gpointer u) { (void)u; editor_tx(KIND_EXPENSE, g_object_get_data(G_OBJECT(b), "id")); }
+
+static GtkWidget *debts(void) {
+    const AppState *s = APP->state;
+    g_autoptr(GPtrArray) all = debts_list(s);
+    GtkWidget *c = card_box();
+    g_autofree char *sum = debts_summary(s, app_money);
+    w_add(c, money_head_c("receipt-long", "red", "Dívidas", sum ? sum : "Nenhuma dívida em aberto",
+                        w_button("Nova dívida", "add", "fin-pill", new_debt, NULL, NULL)));
+    if (!all->len) {
+        w_add(c, w_label_wrap("Empréstimos e financiamentos em parcelas aparecem aqui. Ao lançar uma parcela, use a categoria Dívidas.", "fin-muted caption"));
+        return c;
+    }
+    for (guint i = 0; i < all->len; i++) {
+        const Debt *d = all->pdata[i];
+        const Tx *open = d->next ? d->next : d->parcels->pdata[d->parcels->len - 1];
+        GtkWidget *btn = gtk_button_new();
+        gtk_widget_add_css_class(btn, "fin-row");
+        gtk_widget_set_tooltip_text(btn, d->next ? "Abrir a próxima parcela" : "Abrir a última parcela");
+        GtkWidget *b = w_vbox(6);
+        GtkWidget *top = w_hbox(8);
+        GtkWidget *n = w_label(d->name, "heading");
+        gtk_widget_set_hexpand(n, TRUE);
+        gtk_label_set_ellipsize(GTK_LABEL(n), PANGO_ELLIPSIZE_END);
+        w_add(top, n);
+        if (!debt_done(d)) w_add(top, w_money(d->pending_total, "fin-red heading"));
+        w_add(b, top);
+        w_add(b, w_level(d->total_count > 0 ? (double)d->paid_count / d->total_count : 0, debt_done(d) ? "green" : NULL));
+        char dt[11];
+        g_autofree char *v = d->next ? app_money(d->next->value) : NULL;
+        g_autofree char *line = d->next ? g_strdup_printf("Próxima parcela: %s em %s · %d de %d pagas", v, day_br(d->next->date, dt), d->paid_count, d->total_count)
+                                        : g_strdup_printf("Quitada · %d de %d parcelas pagas", d->paid_count, d->total_count);
+        w_add(b, w_label_wrap(line, d->next && d->next->date < APP->today ? "caption fin-red" : "fin-muted caption"));
+        gtk_button_set_child(GTK_BUTTON(btn), b);
+        g_object_set_data_full(G_OBJECT(btn), "id", g_strdup(open->id), g_free);
+        g_signal_connect(btn, "clicked", G_CALLBACK(debt_clicked), NULL);
+        w_add(c, btn);
+    }
+    return c;
+}
+
 /* ---------------------------------------------------------------- simulador */
 
 static GtkWidget *simulate(void) {
@@ -459,19 +513,20 @@ void page_money_refresh(void) {
     GtkWidget *lim = feature_visible(s, FEATURE_LIMITS) ? limits() : NULL;
     GtkWidget *gl = feature_visible(s, FEATURE_GOALS) ? goals() : NULL;
     GtkWidget *sim = feature_visible(s, FEATURE_SIMULATOR) ? simulate() : NULL;
+    GtkWidget *dbt = feature_visible(s, FEATURE_DEBTS) ? debts() : NULL;
     if (APP->layout == LAYOUT_NARROW) {
-        GtkWidget *all[] = {wal, lim, gl, sim, cat};
+        GtkWidget *all[] = {wal, lim, gl, dbt, sim, cat};
         for (guint i = 0; i < G_N_ELEMENTS(all); i++) if (all[i]) w_add(body, all[i]);
         return;
     }
     /* recursos ocultos deixam buracos: os cartões que sobraram vão para a grade em ordem, sem lacunas */
-    if (!lim || !gl || !sim) {
+    if (!lim || !gl || !sim || dbt) {
         GtkWidget *g = gtk_grid_new();
         gtk_grid_set_column_spacing(GTK_GRID(g), 18);
         gtk_grid_set_row_spacing(GTK_GRID(g), 18);
         gtk_grid_set_column_homogeneous(GTK_GRID(g), TRUE);
         int cols = APP->layout == LAYOUT_XWIDE ? 3 : 2, n = 0;
-        GtkWidget *small[] = {wal, gl, lim, sim};
+        GtkWidget *small[] = {wal, gl, lim, dbt, sim};
         for (guint i = 0; i < G_N_ELEMENTS(small); i++) if (small[i]) { put(g, small[i], n % cols, n / cols, 1); n++; }
         put(g, cat, 0, (n + cols - 1) / cols, cols);
         w_add(body, g);

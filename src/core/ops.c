@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "ops.h"
+#include "debts.h"
 #include "finance.h"
 #include <string.h>
 #include <stdlib.h>
@@ -547,6 +548,9 @@ gboolean ops_add_category(AppState *s, Kind kind, const char *name, OpErr *err) 
     if (!*n) return fail(err, "Nome vazio", "Digite o nome da categoria.");
     for (guint i = 0; i < s->cats[kind]->len; i++)
         if (str_same_ci(s->cats[kind]->pdata[i], n)) return fail(err, "Categoria duplicada", "Essa categoria já existe.");
+    /* como no Android: empréstimos e financiamentos ficam todos em "Dívidas" (é de onde a tela Dívidas lê) */
+    if (kind == KIND_EXPENSE && debt_is_category(n) && !str_same_ci(n, DEBT_CATEGORY))
+        return fail(err, "Nome reservado", "Use a categoria " DEBT_CATEGORY " para empréstimos e financiamentos.");
     AppCounts after = app_counts(s); after.cats[kind]++;
     if (!room(s, after, err)) return FALSE;
     g_ptr_array_add(s->cats[kind], g_steal_pointer(&n));
