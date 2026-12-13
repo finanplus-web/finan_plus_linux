@@ -1250,10 +1250,10 @@ void editor_shared(const char *id) {
 
 /* ---- registrar pagamento */
 
-typedef struct { Frame *f; char *expense, *person; GtkWidget *value, *date; } PayEd;
-static void pay_ed_free(PayEd *e) { g_free(e->expense); g_free(e->person); g_free(e); }
+typedef struct { Frame *f; char *expense, *person; GtkWidget *value, *date; } ShPayEd;
+static void sh_pay_ed_free(ShPayEd *e) { g_free(e->expense); g_free(e->person); g_free(e); }
 
-static void pay_save(GtkButton *b, PayEd *e) {
+static void sh_pay_save(GtkButton *b, ShPayEd *e) {
     (void)b;
     if (e->f->closing) return;
     Day date;
@@ -1278,19 +1278,19 @@ static void shared_payment_editor(const char *expense_id, const char *person_id)
     shared_summary_clear(&sm);
     g_autofree char *mr = app_money(rem);
     g_autofree char *sub = g_strdup_printf("%s deve %s. O pagamento pode ser parcial.", p->name, mr);
-    PayEd *e = g_new0(PayEd, 1);
+    ShPayEd *e = g_new0(ShPayEd, 1);
     e->expense = g_strdup(expense_id);
     e->person = g_strdup(person_id);
     Frame *f = frame_new("Registrar pagamento", sub, "Registrar");
     e->f = f;
-    g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)pay_ed_free);
+    g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)sh_pay_ed_free);
     GtkWidget *g = group(f->content, NULL);
     char b[48];
     e->value = row_entry("Valor (R$)", money_input(rem, b), 20);
     e->date = row_date("Data", APP->today, FALSE);
     gadd(g, e->value);
     gadd(g, e->date);
-    g_signal_connect(f->save, "clicked", G_CALLBACK(pay_save), e);
+    g_signal_connect(f->save, "clicked", G_CALLBACK(sh_pay_save), e);
     frame_present(f, e->value);
 }
 
