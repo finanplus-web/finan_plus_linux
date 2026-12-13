@@ -38,6 +38,16 @@ jobs:
           meson setup build --buildtype=release
           ninja -C build finan-plus import-json
 
+      - name: Largura mínima das páginas
+        run: |
+          export FINAN_PLUS_DATA_DIR="$RUNNER_TEMP/dados-largura" FINAN_PLUS_CONFIG_DIR="$RUNNER_TEMP/config-largura"
+          mkdir -p "$FINAN_PLUS_DATA_DIR" "$FINAN_PLUS_CONFIG_DIR"
+          python3 tools/demo_atual.py lavanda > "$RUNNER_TEMP/demo.json"
+          ./build/import-json "$RUNNER_TEMP/demo.json"
+          printf "[aparelho]\njanela_largura=1366\njanela_altura=768\n" > "$FINAN_PLUS_CONFIG_DIR/aparelho.ini"
+          export GDK_BACKEND=x11 GSK_RENDERER=cairo NO_AT_BRIDGE=1 FINAN_PLUS_WIDTH_REPORT=1
+          xvfb-run -a -s "-screen 0 1366x768x24" dbus-run-session -- timeout 8 ./build/finan-plus || true
+
       - name: Fotografar
         run: |
           mkdir -p capturas

@@ -101,6 +101,47 @@ static void update_nav_icons(void) {
     }
 }
 
+/* ---- relatório de largura mínima (CI): uma página larga demais corta a janela inteira */
+
+static int min_width(GtkWidget *w) {
+    int m = 0, n = 0;
+    gtk_widget_measure(w, GTK_ORIENTATION_HORIZONTAL, -1, &m, &n, NULL, NULL);
+    return m;
+}
+
+static void width_path(GtkWidget *w, int depth) {
+    int m = min_width(w);
+    g_autofree char *cls = NULL;
+    g_auto(GStrv) cs = gtk_widget_get_css_classes(w);
+    cls = cs ? g_strjoinv(".", cs) : g_strdup("");
+    const char *text = GTK_IS_LABEL(w) ? gtk_label_get_text(GTK_LABEL(w)) : "";
+    g_print("%*s%s.%s min=%d %s%s%s\n", depth * 2, "", G_OBJECT_TYPE_NAME(w), cls, m, *text ? "«" : "", text, *text ? "»" : "");
+    if (depth > 40) return;
+    /* desce pelos filhos que mais pedem largura (os dois maiores) */
+    GtkWidget *best = NULL, *second = NULL;
+    int bm = -1, sm = -1;
+    for (GtkWidget *c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) {
+        if (!gtk_widget_get_visible(c)) continue;
+        int cm = min_width(c);
+        if (cm > bm) { second = best; sm = bm; best = c; bm = cm; }
+        else if (cm > sm) { second = c; sm = cm; }
+    }
+    if (best && bm >= 300) width_path(best, depth + 1);
+    if (second && sm >= 300 && depth < 14) width_path(second, depth + 1);
+}
+
+static gboolean width_report(gpointer u) {
+    (void)u;
+    for (int p = 0; p < PAGE_COUNT; p++) g_print("PAGINA %s min=%d\n", PAGES[p].title, min_width(APP->page_root[p]));
+    for (int p = 0; p < PAGE_COUNT; p++) {
+        if (min_width(APP->page_root[p]) < 700) continue;
+        g_print("== caminho da página %s\n", PAGES[p].title);
+        width_path(APP->page_root[p], 0);
+    }
+    fflush(stdout);
+    return G_SOURCE_REMOVE;
+}
+
 void app_show_page(PageId p) {
     /* Assistente oculto em Recursos do app: a página sai da lista e atalhos para ela levam ao Início */
     if (p == PAGE_ASSIST && APP->state && !feature_visible(APP->state, FEATURE_ASSISTANT)) p = PAGE_HOME;
@@ -632,4 +673,6 @@ void app_activate(GtkApplication *gapp) {
     gtk_window_present(GTK_WINDOW(win));
     W.timer = g_timeout_add_seconds(20, tick, NULL);
     if (!problem) notify_check(FALSE);
+    /* FINAN_PLUS_WIDTH_REPORT=1: mede a largura mínima de cada página e mostra o que a força (só para o CI) */
+    if (g_getenv("FINAN_PLUS_WIDTH_REPORT")) g_timeout_add_seconds(3, width_report, NULL);
 }
