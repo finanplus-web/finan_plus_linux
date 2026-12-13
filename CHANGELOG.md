@@ -1,20 +1,24 @@
 # Changelog — Finan+ para Linux
 
-## Não lançado — Só as cores do Finan+
+## 1.5.0 — Em dia com o Android 1.19 (13/12/2026)
+
+O Finan+ para Linux alcança o app Android 1.19 e o Finan+ web: backup compatível com tudo o que o Android grava, transferência entre contas, reserva para metas, estorno no cartão e anotações, os temas pastel com os ícones Phosphor, e só as cores do Finan+, sem interferência do tema do sistema.
+
+### Só as cores do Finan+
 
 - **O tema do sistema não interfere mais.** Temas de distribuição (como os do Zorin OS, do KDE ou o Blackline) gravam um `gtk.css` que pinta a seleção, os botões e as dicas com degradê, sombra interna ou cor direto no texto. As regras do Finan+ só trocavam a cor de fundo, então o degradê e o texto do sistema continuavam por cima. Era isso que deixava a linha selecionada da barra lateral azul-clara com texto quase invisível. Agora a seleção, os botões, as dicas, o cabeçalho, as barras de rolagem e os interruptores usam só as cores do tema escolhido no Finan+. O tema **Sistema** continua existindo, mas só escolhe entre o Claro e o OLED Cinza do Finan+, conforme o modo claro ou escuro do computador.
 - **Sem degradês.** Os brilhos em degradê do fundo e da tela de bloqueio saíram, e o cartão do saldo nos temas pastel não tem mais halo colorido em volta. O GTK desenhava esses degradês em faixas visíveis e manchados atrás dos cartões; agora o fundo é liso, na cor do tema.
 - **Ícones Phosphor**, os mesmos do app Android e do web, no lugar dos Material Symbols. São os 79 ícones da interface, no peso Regular, e no peso Fill para a aba selecionada da barra lateral. A licença dos ícones agora é a MIT (Ajustes › Sobre).
 - As capturas automáticas (workflow **Capturas de tela**) agora fotografam o Início também com um tema do sistema "agressivo" instalado (`tools/gtk-hostil.css`), para pegar esse tipo de problema antes de publicar.
 
-## Não lançado — Temas pastel e Lançamentos em pílula
+### Temas pastel e Lançamentos em pílula
 
-### Para quem usa
+#### Para quem usa
 
 - **Temas pastel** (os mesmos do Android e do web): Gruvbox, Gruvbox OLED, Tokyo Night e Nord saíram. No lugar entraram **Lavanda**, **Sálvia**, **Pêssego** e **Céu e manteiga**, cada um em versão clara e OLED. No claro, o cartão do saldo no Início fica num tom pastel sólido com o texto escuro do tema. No OLED, o fundo é preto puro, os cartões ficam num escuro tingido com a cor do tema e o pastel vira o destaque. Sistema, Claro e OLED Cinza não mudam. Quem usava um tema que saiu passa para OLED Cinza, inclusive ao restaurar um backup. Em Ajustes › Aparência, cada tema pastel aparece ao lado da versão OLED.
 - **Lançamentos em pílula, nas cores do tema** (como no Android): **Lista | Calendário** numa pílula, o mês numa pílula larga com as setas dentro e o botão de período virou a pílula **Filtros**. A opção ativa usa a cor do tema. Vale também para o período em Resumo.
 
-### Por dentro
+#### Por dentro
 
 | Arquivo | Mudança |
 |---|---|
@@ -24,16 +28,16 @@
 | `src/ui/page_settings.c` | Seletor de tema com cada pastel ao lado da versão OLED |
 | `tests/test_core.c`, `test_store.c` | `/model/theme-ids` com os temas novos e a migração dos antigos |
 
-## Não lançado — Transferência, reserva para metas, estorno e anotações
+### Transferência, reserva para metas, estorno e anotações
 
-### Para quem usa
+#### Para quem usa
 
 - **Transferir entre contas** (Meu dinheiro › Contas e cartões, com duas contas ou mais): sai de uma conta e entra na outra, mesmo valor e dia, sem contar como receita nem despesa. Clicar numa transferência na lista abre o editor dela, que muda os dois lados juntos ou exclui os dois.
 - **Guardar numa meta tirando da conta**: no editor da meta, "Guardar ou retirar agora" com **Tirar da conta** ligado faz o valor sair do saldo da conta escolhida (ou voltar para ela, ao retirar), sem virar despesa. Clicar numa reserva na lista abre a meta.
 - **Estorno no cartão**: numa despesa no cartão, a opção **Estorno (crédito na fatura)** grava o valor devolvido pela loja, que abate a fatura e o gasto da categoria. Sem parcelas nem repetição.
 - **Anotação** em cada lançamento (em "Mais opções"): um lembrete só seu, fora de qualquer cálculo, o mesmo campo do Android e do web.
 
-### Por dentro
+#### Por dentro
 
 | Arquivo | Mudança |
 |---|---|
@@ -42,11 +46,11 @@
 | `src/ui/page_money.c` | Botão **Transferir** |
 | `tests/test_core.c` | `/ops/transfer-refund-note-goal` |
 
-## Não lançado — Backup em dia com o Android 1.19
+### Backup em dia com o Android 1.19
 
 O backup do Android (e do Finan+ web) passou a trazer dados que o Linux não conhecia. Restaurar um desses backups aqui deixava os totais errados, e o backup feito aqui depois perdia esses dados. Agora eles são lidos, entram certo nas contas e voltam iguais no próximo backup.
 
-### Para quem usa
+#### Para quem usa
 
 - **Transferência entre contas** e **reserva para meta** mexem no saldo das contas, mas não contam como receita nem despesa (antes, uma transferência aparecia como receita e como despesa, e o que foi guardado numa meta aparecia como gasto). Na lista, aparecem como "Transferência", "Guardado na meta" ou "Retirado da meta".
 - **Estorno no cartão** (crédito na fatura) não é mais descartado: ele abate a fatura e o gasto da categoria, e o crédito que sobra passa para a fatura seguinte, como no Android.
@@ -54,7 +58,7 @@ O backup do Android (e do Finan+ web) passou a trazer dados que o Linux não con
 - Excluir um lado de uma transferência exclui os dois. Excluir uma meta devolve o que foi guardado para a conta do último depósito ("Meta excluída › nome"), como no Android.
 - Transferências, reservas para metas e estornos ainda não são editados no Linux: o app avisa e sugere excluir e lançar de novo, ou editar no Android ou no web.
 
-### Por dentro
+#### Por dentro
 
 | Arquivo | Mudança |
 |---|---|

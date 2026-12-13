@@ -25,6 +25,12 @@ void show_about(void) {
     adw_about_dialog_add_legal_section(a, "libsecret e json-glib", "© The GNOME Project", GTK_LICENSE_LGPL_2_1, NULL);
     adw_about_dialog_set_release_notes_version(a, APP_VERSION);
     adw_about_dialog_set_release_notes(a,
+        "<p>1.5.0: em dia com o app Android 1.19:</p>"
+        "<ul><li>Backup compatível com tudo o que o Android grava: transferências, reservas para metas, estornos, anotações, despesas compartilhadas e recursos ocultos</li>"
+        "<li>Transferir entre contas, guardar numa meta tirando da conta, estorno no cartão e anotação em cada lançamento</li>"
+        "<li>Temas pastel Lavanda, Sálvia, Pêssego e Céu e manteiga, cada um em versão clara e OLED; Gruvbox, Tokyo Night e Nord saíram</li>"
+        "<li>Lançamentos em pílula, ícones Phosphor (os mesmos do Android e do web) e fundo liso, sem degradê</li>"
+        "<li>Só as cores do Finan+: o tema do sistema não pinta mais a seleção, os botões e as dicas</li></ul>"
         "<p>1.4.0: visual novo para telas largas:</p>"
         "<ul><li>Até três colunas em janelas grandes, usando a tela inteira</li>"
         "<li>Início com a evolução do saldo no mês, receitas \u00d7 despesas dos últimos 5 meses e onde foi o dinheiro</li>"
