@@ -10,6 +10,7 @@
  * Calendário: page_calendar.c.
  */
 #include "pages.h"
+#include "core/features.h"
 #include "widgets.h"
 #include "core/finance.h"
 #include "core/period.h"
@@ -18,7 +19,7 @@
 #define PAGE_SIZE 300
 
 static struct {
-    GtkWidget *root, *stack, *view_list, *view_cal;
+    GtkWidget *root, *stack, *view_list, *view_cal, *view_sw;
     GtkWidget *body, *left, *panel, *panel_rev, *panel_toggle, *panel_sw, *list_sw;
     /* janelas largas: barra de filtros no alto e coluna à direita */
     GtkWidget *listpage, *filterbar, *side, *side_sw, *pend, *pbar, *chips, *csv;
@@ -683,6 +684,10 @@ static void place_controls(gboolean wide) {
 void page_moves_refresh(void) {
     if (!M.root || !APP->state) return;
     place_controls(APP->layout >= LAYOUT_WIDE);
+    /* Calendário oculto em Recursos do app: some a chave Lista | Calendário e a lista volta a ser a vista */
+    gboolean cal_ok = feature_visible(APP->state, FEATURE_CALENDAR);
+    gtk_widget_set_visible(M.view_sw, cal_ok);
+    if (!cal_ok && APP->moves_view == MOVES_CALENDAR) { APP->moves_view = MOVES_LIST; sync_view(); }
     gboolean narrow = APP->layout == LAYOUT_NARROW;
     gtk_orientable_set_orientation(GTK_ORIENTABLE(M.body), narrow ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
     gtk_widget_set_visible(M.panel_toggle, narrow);
@@ -795,6 +800,7 @@ GtkWidget *page_moves_new(void) {
     w_add(sw, M.view_list);
     w_add(sw, M.view_cal);
     w_add(top, sw);
+    M.view_sw = sw;
     w_add(M.root, top);
 
     M.stack = gtk_stack_new();

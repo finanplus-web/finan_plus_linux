@@ -10,6 +10,8 @@
 #include "core/backup.h"
 #include "core/assist.h"
 #include "core/report.h"
+#include "core/features.h"
+#include "core/donation.h"
 #include <string.h>
 
 #ifndef DICT_PATH
@@ -1365,6 +1367,44 @@ static void test_160_safe_total(void) {
     g_assert_null(backup_parse(j, -1, NULL, NULL));
 }
 
+/* ---- recursos opcionais (Android 1.16) e doação por Pix (DOACAO.md) */
+static void test_features(void) {
+    AppState *s = app_state_new();
+    for (int f = 0; f < FEATURE_COUNT; f++) g_assert_true(feature_visible(s, f));
+    feature_set(s, FEATURE_GOALS, FALSE);
+    feature_set(s, FEATURE_GOALS, FALSE); /* sem duplicar */
+    feature_set(s, FEATURE_CALENDAR, FALSE);
+    g_assert_cmpuint(s->hidden_features->len, ==, 2);
+    g_assert_false(feature_visible(s, FEATURE_GOALS));
+    g_assert_true(feature_visible(s, FEATURE_LIMITS));
+    g_assert_cmpstr(feature_info(FEATURE_GOALS)->id, ==, "metas");
+    g_assert_cmpstr(feature_info(FEATURE_SIMULATOR)->id, ==, "simulador");
+    /* vai e volta no backup, com os mesmos ids do Android */
+    g_autofree char *j = backup_to_json(s, NULL);
+    g_assert_nonnull(strstr(j, "\"metas\""));
+    g_autoptr(GError) e = NULL;
+    AppState *b = backup_parse(j, -1, NULL, &e);
+    g_assert_no_error(e);
+    g_assert_false(feature_visible(b, FEATURE_GOALS));
+    g_assert_false(feature_visible(b, FEATURE_CALENDAR));
+    g_assert_true(feature_visible(b, FEATURE_CARDS));
+    feature_set(b, FEATURE_GOALS, TRUE);
+    g_assert_true(feature_visible(b, FEATURE_GOALS));
+    /* sem dados, ocultar não precisa de aviso */
+    g_assert_null(feature_hide_warning(s, FEATURE_GOALS, day_from_ymd(2026, 12, 13)));
+    app_state_free(b);
+    app_state_free(s);
+}
+
+static void test_donation(void) {
+    g_autofree char *c = donation_pix_code();
+    g_assert_cmpstr(c, ==, "00020126580014br.gov.bcb.pix0136a8b51a52-a28e-4bba-91e7-c972555892175204000053039865802BR5910Finan Plus6006Brasil62070503***63041130");
+    g_assert_null(strstr(c, "5405"));
+    g_autofree char *d = donation_pix_code_for("chave", "João Ção", "São Paulo");
+    g_assert_nonnull(strstr(d, "5908Joao Cao"));
+    g_assert_nonnull(strstr(d, "6009Sao Paulo"));
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     /* JSON e dinheiro (4) */
@@ -1452,5 +1492,7 @@ int main(int argc, char **argv) {
     g_test_add_func("/v160/limits", test_160_limits);
     g_test_add_func("/v160/upcoming", test_160_upcoming);
     g_test_add_func("/v160/safe-total", test_160_safe_total);
+    g_test_add_func("/features/hide-show-backup", test_features);
+    g_test_add_func("/donation/pix-code", test_donation);
     return g_test_run();
 }
