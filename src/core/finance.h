@@ -70,6 +70,11 @@ Cents future_balance(const AppState *s, Day until, Day today);
 /* Saldo das contas no fim do dia [d], só com o que já foi pago ou recebido até lá (mesma regra de
  * current_balance: compras no cartão não contam; o pagamento da fatura, sim). Gráficos de evolução. */
 Cents balance_on(const AppState *s, Day d);
+/* Saldo acumulado entre os meses (Android: Ajustes › Cálculo do saldo). [carried] = o que vem de antes do
+ * período (com o saldo inicial das contas); [closing] = saldo no fim do período. Período no futuro usa o
+ * previsto (com o que está pendente) e marca *_forecast. from/to DAY_NONE = sem limite. */
+typedef struct { Cents carried, closing; gboolean carried_forecast, closing_forecast; } Accumulated;
+void accumulated_balance(const AppState *s, Day from, Day to, Day today, Accumulated *out);
 /* balance_on de cada dia entre [from] e [to] (inclusive) em [out], numa passada só */
 void balance_series(const AppState *s, Day from, Day to, Cents *out);
 

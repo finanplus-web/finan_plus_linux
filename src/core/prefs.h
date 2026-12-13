@@ -36,6 +36,7 @@ typedef struct {
     gboolean notifications;   /* avisos de vencimento */
     gboolean notify_on_login; /* também ao entrar na sessão (arquivo de início automático) */
     NotifyOptions notify;
+    gboolean accumulate_balance; /* saldo acumulado entre os meses em Lançamentos e no Resumo (Android 1.18) */
     gboolean assist_category;
     gboolean assist_tips;
     gboolean assist_ask;

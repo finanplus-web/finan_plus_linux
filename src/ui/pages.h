@@ -18,6 +18,8 @@ void page_home_refresh(void);
 GtkWidget *page_moves_new(void);
 void page_moves_refresh(void);
 void page_moves_focus_search(void);
+/* "Saldo acumulado" do período (opção de Ajustes › Cálculo do saldo); NULL com a opção desligada */
+GtkWidget *accumulated_card(void);
 /* calendário (dentro da aba Lançamentos) */
 GtkWidget *page_calendar_new(void);
 void page_calendar_refresh(void);

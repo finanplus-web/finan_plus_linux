@@ -1446,6 +1446,39 @@ static void test_notify_select(void) {
     g_assert_cmpstr(b5, ==, "5 dias antes");
 }
 
+/* ---- saldo acumulado entre os meses (Android 1.18) */
+static void test_accumulated(void) {
+    g_autoptr(AppState) s = app_state_new();
+    ((Account *)s->accounts->pdata[0])->initial = 100000;
+    g_ptr_array_add(s->txs, mk("nov-in", KIND_INCOME, 50000, "2026-11-05", TRUE, NULL, NULL, NULL, NULL));
+    g_ptr_array_add(s->txs, mk("nov-out", KIND_EXPENSE, 20000, "2026-11-10", TRUE, NULL, NULL, NULL, NULL));
+    g_ptr_array_add(s->txs, mk("dez-out", KIND_EXPENSE, 10000, "2026-12-03", TRUE, NULL, NULL, NULL, NULL));
+    g_ptr_array_add(s->txs, mk("dez-pend", KIND_EXPENSE, 5000, "2026-12-20", FALSE, NULL, NULL, NULL, NULL));
+    g_ptr_array_add(s->txs, mk("jan-pend", KIND_INCOME, 7000, "2027-01-10", FALSE, NULL, NULL, NULL, NULL));
+    Day today = D("2026-12-13");
+    Accumulated a;
+    /* mês passado: tudo realizado */
+    accumulated_balance(s, D("2026-11-01"), D("2026-11-30"), today, &a);
+    g_assert_cmpint(a.carried, ==, 100000);
+    g_assert_cmpint(a.closing, ==, 130000);
+    g_assert_false(a.carried_forecast);
+    g_assert_false(a.closing_forecast);
+    /* mês atual: o fim do mês é previsto (inclui o pendente de dezembro) */
+    accumulated_balance(s, D("2026-12-01"), D("2026-12-31"), today, &a);
+    g_assert_cmpint(a.carried, ==, 130000);
+    g_assert_cmpint(a.closing, ==, 115000);
+    g_assert_true(a.closing_forecast);
+    /* mês que vem: o que vem de antes também é previsto */
+    accumulated_balance(s, D("2027-01-01"), D("2027-01-31"), today, &a);
+    g_assert_cmpint(a.carried, ==, 115000);
+    g_assert_true(a.carried_forecast);
+    g_assert_cmpint(a.closing, ==, 122000);
+    /* sem limite: parte do saldo inicial */
+    accumulated_balance(s, DAY_NONE, DAY_NONE, today, &a);
+    g_assert_cmpint(a.carried, ==, 100000);
+    g_assert_cmpint(a.closing, ==, 122000);
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     /* JSON e dinheiro (4) */
@@ -1536,5 +1569,6 @@ int main(int argc, char **argv) {
     g_test_add_func("/features/hide-show-backup", test_features);
     g_test_add_func("/donation/pix-code", test_donation);
     g_test_add_func("/notify/select-rules", test_notify_select);
+    g_test_add_func("/balance/accumulated", test_accumulated);
     return g_test_run();
 }
