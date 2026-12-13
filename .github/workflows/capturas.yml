@@ -1,0 +1,65 @@
+# Finan+ — Copyright (C) 2026 Juscelino Be
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Capturas de tela automáticas: compila o app, grava dados de demonstração (tools/demo_atual.py) e fotografa
+# as telas sob Xvfb em cada tema pedido. As imagens ficam no artefato "capturas" da execução.
+# Rodar: Actions › Capturas de tela › Run workflow (ou em cada pull request).
+name: Capturas de tela
+
+on:
+  workflow_dispatch:
+    inputs:
+      temas:
+        description: 'Temas (ids do backup, separados por espaço)'
+        default: 'light ceu ceuOled lavanda lavandaOled salvia salviaOled pessego pessegoOled oledGray'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  capturas:
+    runs-on: ubuntu-24.04
+    env:
+      FINAN_PLUS_NO_KEYRING: '1'
+      TEMAS: ${{ github.event.inputs.temas || 'light ceu ceuOled lavandaOled' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential meson ninja-build pkg-config \
+            libgtk-4-dev libadwaita-1-dev libjson-glib-dev libsodium-dev libsecret-1-dev libpoppler-glib-dev \
+            xvfb xauth imagemagick xdotool dbus-x11 fonts-noto-core fonts-noto-color-emoji
+
+      - name: Compilar
+        run: |
+          meson setup build --buildtype=release
+          ninja -C build finan-plus import-json
+
+      - name: Fotografar
+        run: |
+          mkdir -p capturas
+          pages="0:inicio 1:lancamentos 2:meu-dinheiro 3:resumo 5:ajustes"
+          for tema in $TEMAS; do
+            export FINAN_PLUS_DATA_DIR="$RUNNER_TEMP/dados-$tema" FINAN_PLUS_CONFIG_DIR="$RUNNER_TEMP/config-$tema"
+            mkdir -p "$FINAN_PLUS_DATA_DIR" "$FINAN_PLUS_CONFIG_DIR"
+            python3 tools/demo_atual.py "$tema" > "$RUNNER_TEMP/demo.json"
+            ./build/import-json "$RUNNER_TEMP/demo.json"
+            for p in $pages; do
+              n=${p%%:*}; nome=${p#*:}
+              if [ "$nome" = ajustes ]; then export FINAN_PLUS_START_SECTION=aparencia; else unset FINAN_PLUS_START_SECTION; fi
+              sh tools/shot.sh "capturas/$tema-$nome.png" "$n" 1440 900 || echo "::warning::falhou $tema $nome"
+            done
+            # janela estreita (como no celular)
+            sh tools/shot.sh "capturas/$tema-inicio-estreita.png" 0 420 860 || true
+          done
+          ls -la capturas
+
+      - name: Guardar as capturas
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: capturas/
+          retention-days: 30
