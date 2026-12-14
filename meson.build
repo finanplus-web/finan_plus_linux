@@ -21,6 +21,7 @@ glib = dependency('glib-2.0', version: '>= 2.76')
 gio = dependency('gio-2.0')
 json = dependency('json-glib-1.0')
 sodium = dependency('libsodium')
+crypto = dependency('libcrypto', version: '>= 3.0')
 secret = dependency('libsecret-1')
 # ler fatura em PDF (FATURAS.md): só o texto, no próprio computador
 poppler = dependency('poppler-glib', version: '>= 22.02')
@@ -36,14 +37,14 @@ core_src = files(
   'src/core/date.c', 'src/core/model.c', 'src/core/money.c', 'src/core/finance.c', 'src/core/ops.c',
   'src/core/backup.c', 'src/core/assist_text.c', 'src/core/assist_dict.c', 'src/core/assist_categorizer.c',
   'src/core/assist_insights.c', 'src/core/assist_ask.c', 'src/core/report.c', 'src/core/store.c', 'src/core/prefs.c',
-  'src/core/period.c', 'src/core/simulator.c', 'src/core/bill.c', 'src/core/billpdf.c', 'src/core/features.c', 'src/core/donation.c', 'src/core/debts.c', 'src/core/shared.c')
+  'src/core/period.c', 'src/core/simulator.c', 'src/core/bill.c', 'src/core/billpdf.c', 'src/core/features.c', 'src/core/donation.c', 'src/core/debts.c', 'src/core/shared.c', 'src/core/backup_crypto.c', 'src/core/autobackup.c')
 
 # núcleo sem interface (testado separadamente)
 core_lib = static_library('financore', core_src,
   include_directories: include_directories('src'),
-  dependencies: [glib, gio, json, sodium, secret, poppler, m])
+  dependencies: [glib, gio, json, sodium, secret, poppler, crypto, m])
 core_dep = declare_dependency(link_with: core_lib, include_directories: include_directories('src'),
-  dependencies: [glib, gio, json, sodium, secret, poppler, m])
+  dependencies: [glib, gio, json, sodium, secret, poppler, crypto, m])
 
 ui_src = files(
   'src/main.c', 'src/ui/window.c', 'src/ui/theme.c', 'src/ui/widgets.c', 'src/ui/page_home.c',
@@ -78,6 +79,9 @@ test_core = executable('test-core', 'tests/test_core.c',
 test('núcleo (casos do app Android)', test_core, env: ['FINAN_PLUS_NO_KEYRING=1'])
 test_period = executable('test-period', 'tests/test_period.c', dependencies: [core_dep])
 test('período, calendário e simulador (casos do Android 1.4.0)', test_period, env: ['FINAN_PLUS_NO_KEYRING=1'])
+test_autobackup = executable('test-autobackup', 'tests/test_autobackup.c', dependencies: [core_dep],
+  c_args: ['-DBACKUP_FIXTURES="@0@"'.format(meson.current_source_dir() / 'tests/fixtures/backup')])
+test('backup criptografado e automático (formato do Android 1.7)', test_autobackup, env: ['FINAN_PLUS_NO_KEYRING=1'])
 test_store = executable('test-store', 'tests/test_store.c', dependencies: [core_dep])
 test('armazenamento e PIN', test_store, env: ['FINAN_PLUS_NO_KEYRING=1'])
 test_bill = executable('test-bill', 'tests/test_bill.c', dependencies: [core_dep],

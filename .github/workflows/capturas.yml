@@ -30,7 +30,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential meson ninja-build pkg-config \
-            libgtk-4-dev libadwaita-1-dev libjson-glib-dev libsodium-dev libsecret-1-dev libpoppler-glib-dev \
+            libgtk-4-dev libadwaita-1-dev libjson-glib-dev libsodium-dev libssl-dev libsecret-1-dev libpoppler-glib-dev \
             xvfb xauth imagemagick xdotool dbus-x11 fonts-noto-core fonts-noto-color-emoji
 
       - name: Compilar

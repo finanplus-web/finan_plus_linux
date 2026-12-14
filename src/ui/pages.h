@@ -43,6 +43,11 @@ void editor_tx(Kind kind, const char *id);
 void editor_tx_category(Kind kind, const char *category);
 /* despesas compartilhadas: formulário e detalhes (quem deve, pagamentos) */
 void editor_shared(const char *id);
+/* backup automático (Ajustes › Dados) */
+void data_auto_backup_enable(void);
+void data_auto_backup_change_folder(void);
+void data_auto_backup_change_password(void);
+void data_auto_backup_disable(void);
 void shared_sheet(const char *id);
 /* lançamento novo já com a data [on] (calendário); numa data futura começa pendente */
 void editor_tx_on(Kind kind, Day on, const char *id);

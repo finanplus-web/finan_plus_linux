@@ -12,6 +12,7 @@
 #include "app.h"
 #include "pages.h"
 #include "core/features.h"
+#include "core/autobackup.h"
 #include "theme.h"
 #include "widgets.h"
 #include "core/backup.h"
@@ -362,7 +363,87 @@ static gboolean tick(gpointer u) {
     /* bloqueio automático: janela sem foco (ou minimizada) pelo tempo escolhido */
     if (should_auto_lock()) app_lock();
     notify_check(FALSE);
+    if (!APP->problem) app_auto_backup(FALSE);
     return G_SOURCE_CONTINUE;
+}
+
+/* ---------------------------------------------------------------- backup automático (BACKUP-AUTOMATICO.md) */
+
+typedef struct { AppState *state; char *dir; char *password; int keep; Day today; gboolean force; } AutoJob;
+static void auto_job_free(AutoJob *j) {
+    app_state_free(j->state);
+    g_free(j->dir);
+    if (j->password) { memset(j->password, 0, strlen(j->password)); g_free(j->password); }
+    g_free(j);
+}
+
+static void auto_backup_thread(GTask *task, gpointer src, gpointer data, GCancellable *c) {
+    (void)src; (void)c;
+    AutoJob *j = data;
+    GError *e = NULL;
+    char *name = autobackup_write(j->state, j->dir, j->password, j->keep, j->today, APP_VERSION, &e);
+    if (name) g_task_return_pointer(task, name, g_free);
+    else g_task_return_error(task, e);
+}
+
+static gboolean auto_running = FALSE;
+
+static void auto_backup_done(GObject *src, GAsyncResult *res, gpointer u) {
+    (void)src; (void)u;
+    auto_running = FALSE;
+    AutoJob *j = g_task_get_task_data(G_TASK(res));
+    gboolean force = j->force;
+    g_autoptr(GError) e = NULL;
+    g_autofree char *name = g_task_propagate_pointer(G_TASK(res), &e);
+    Prefs *p = APP->prefs;
+    if (name) {
+        p->auto_backup_last = g_get_real_time();
+        g_free(p->auto_backup_file); p->auto_backup_file = g_strdup(name);
+        g_free(p->auto_backup_error); p->auto_backup_error = g_strdup("");
+        if (force) app_toast("Backup automático feito: %s", name);
+    } else {
+        g_free(p->auto_backup_error); p->auto_backup_error = g_strdup(e ? e->message : "Falha desconhecida.");
+        /* tenta de novo daqui a uma hora (o erro fica em Ajustes › Dados) */
+        p->auto_backup_last = g_get_real_time() - (gint64)23 * 3600 * G_USEC_PER_SEC;
+        if (force) dlg_notice("Backup automático não foi feito", p->auto_backup_error);
+    }
+    prefs_save(p, NULL);
+    app_refresh_page(PAGE_SETTINGS);
+}
+
+/* Uma cópia por dia enquanto o app está aberto (e logo ao abrir). [force]: "Fazer agora". Nunca copia quando os
+ * dados não puderam ser lidos (a tela de problema), para não substituir as cópias boas. */
+void app_auto_backup(gboolean force) {
+    Prefs *p = APP->prefs;
+    if (APP->problem || auto_running || !p->auto_backup_dir || !*p->auto_backup_dir) return;
+    if (!force && p->auto_backup_last > 0) {
+        g_autoptr(GDateTime) last = g_date_time_new_from_unix_local(p->auto_backup_last / G_USEC_PER_SEC);
+        Day ld = day_from_ymd(g_date_time_get_year(last), g_date_time_get_month(last), g_date_time_get_day_of_month(last));
+        gint64 age = g_get_real_time() - p->auto_backup_last;
+        /* uma por dia; depois de um erro, de novo só depois de uma hora */
+        if (ld == APP->today || age < (gint64)3600 * G_USEC_PER_SEC) return;
+    }
+    char *pw = store_auto_backup_password(APP->store);
+    if (!pw) {
+        g_free(p->auto_backup_error);
+        p->auto_backup_error = g_strdup("A senha do backup não pôde ser lida neste computador. Defina a senha de novo.");
+        p->auto_backup_last = g_get_real_time() - (gint64)23 * 3600 * G_USEC_PER_SEC;
+        prefs_save(p, NULL);
+        if (force) dlg_notice("Backup automático não foi feito", p->auto_backup_error);
+        return;
+    }
+    AutoJob *j = g_new0(AutoJob, 1);
+    j->state = app_state_copy(APP->state);
+    j->dir = g_strdup(p->auto_backup_dir);
+    j->password = pw;
+    j->keep = p->auto_backup_keep;
+    j->today = APP->today;
+    j->force = force;
+    auto_running = TRUE;
+    GTask *t = g_task_new(NULL, NULL, auto_backup_done, NULL);
+    g_task_set_task_data(t, j, (GDestroyNotify)auto_job_free);
+    g_task_run_in_thread(t, auto_backup_thread);
+    g_object_unref(t);
 }
 
 static void on_active(GObject *win, GParamSpec *ps, gpointer u) {
@@ -714,6 +795,7 @@ void app_activate(GtkApplication *gapp) {
     gtk_window_present(GTK_WINDOW(win));
     W.timer = g_timeout_add_seconds(20, tick, NULL);
     if (!problem) notify_check(FALSE);
+    if (!problem) app_auto_backup(FALSE);
     /* FINAN_PLUS_WIDTH_REPORT=1: mede a largura mínima de cada página e mostra o que a força (só para o CI) */
     if (g_getenv("FINAN_PLUS_WIDTH_REPORT")) g_timeout_add_seconds(3, width_report, NULL);
 }
