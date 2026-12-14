@@ -1094,7 +1094,7 @@ static void test_ask_unknown_words(void) {
 static void test_ask_daily_average(void) {
     g_autoptr(AppState) s = ask_state();
     AskAnswer *a = ask_answer("média de gastos este mês", s, TODAY, money_fmt);
-    g_assert_true(contains(a->text, "R$ 105,39 por dia") && contains(a->text, "15 dia(s)"));
+    g_assert_true(contains(a->text, "R$ 105,39 por dia") && contains(a->text, "15 dias"));
     ask_answer_free(a);
 }
 
