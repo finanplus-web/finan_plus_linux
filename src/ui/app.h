@@ -104,6 +104,8 @@ void app_lock(void);
 /* antes de abrir um seletor de arquivos: voltar dele não pede o PIN (até 5 min) */
 void app_external_begin(void);
 void app_external_end(void);
+/* backup automático: uma cópia por dia ([force] = "Fazer agora") */
+void app_auto_backup(gboolean force);
 void app_unlocked(void);
 gboolean app_lock_enabled(void);
 

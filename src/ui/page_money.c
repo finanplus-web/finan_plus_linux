@@ -7,6 +7,7 @@
  * 1.4.0: no alto, o saldo das contas, as faturas em aberto e o que fica livre depois delas; em janelas
  * bem largas, contas, metas e limites lado a lado, e as categorias em quadradinhos coloridos.
  */
+#include "core/assist.h"
 #include "pages.h"
 #include "core/features.h"
 #include "core/debts.h"
@@ -108,8 +109,8 @@ static GtkWidget *wallet(void) {
     GtkWidget *c = card_box();
     /* cartões ocultos em Recursos do app: só as contas aparecem (as faturas em aberto continuam no "Falta pagar") */
     gboolean cards = feature_visible(s, FEATURE_CARDS);
-    g_autofree char *count = cards ? g_strdup_printf("%u conta(s) · %u cartão(ões)", s->accounts->len, s->cards->len)
-                                   : g_strdup_printf("%u conta(s)", s->accounts->len);
+    g_autofree char *na = br_plural((int)s->accounts->len, "conta", "contas"), *nc = br_plural((int)s->cards->len, "cartão", "cartões");
+    g_autofree char *count = cards ? g_strdup_printf("%s · %s", na, nc) : g_strdup(na);
     w_add(c, money_head_c("account-balance", "blue", cards ? "Contas e cartões" : "Contas", count, NULL));
     for (guint i = 0; i < s->accounts->len; i++) {
         Account *a = s->accounts->pdata[i];
@@ -356,6 +357,7 @@ static GtkWidget *debts(void) {
 /* ---------------------------------------------------------------- despesas compartilhadas (Android 1.8) */
 
 static void new_shared(gpointer u) { (void)u; editor_shared(NULL); }
+static void open_shared_history(gpointer u) { (void)u; shared_history(); }
 static void shared_clicked(GtkButton *b, gpointer u) { (void)u; shared_sheet(g_object_get_data(G_OBJECT(b), "id")); }
 
 #define SHARED_SHOWN 6
@@ -402,10 +404,11 @@ static GtkWidget *shared_card(void) {
         g_signal_connect(btn, "clicked", G_CALLBACK(shared_clicked), NULL);
         w_add(c, btn);
     }
-    if (list->len > SHARED_SHOWN) {
-        g_autofree char *more = g_strdup_printf("Mostrando as %d mais recentes de %u.", SHARED_SHOWN, list->len);
-        w_add(c, w_label_wrap(more, "fin-muted caption"));
-    }
+    /* histórico completo, com busca e situação */
+    g_autofree char *more = list->len > SHARED_SHOWN ? g_strdup_printf("Ver todas (%u)", list->len) : g_strdup("Buscar no histórico");
+    GtkWidget *ml = w_more_link(more, open_shared_history, NULL, NULL);
+    gtk_widget_set_halign(ml, GTK_ALIGN_START);
+    w_add(c, ml);
     return c;
 }
 
@@ -464,7 +467,8 @@ static void delete_cat(gpointer p) {
     OpErr e;
     if (!ops_check_delete_category(APP->state, c->kind, c->name, &e)) { dlg_notice(e.title, e.msg); return; }
     int used = ops_category_use_count(APP->state, c->kind, c->name);
-    g_autofree char *msg = used > 0 ? g_strdup_printf("Excluir “%s” da lista? %d lançamento(s) antigo(s) continuará(ão) com essa categoria no histórico.", c->name, used)
+    g_autofree char *msg = used > 0 ? (used == 1 ? g_strdup_printf("Excluir “%s” da lista? 1 lançamento antigo continuará com essa categoria no histórico.", c->name)
+                                    : g_strdup_printf("Excluir “%s” da lista? %d lançamentos antigos continuarão com essa categoria no histórico.", c->name, used))
                                     : g_strdup_printf("Excluir a categoria “%s”?", c->name);
     dlg_confirm("Excluir categoria", msg, "Excluir", TRUE, do_delete_cat, cat_ref(c->kind, c->name), cat_ref_free);
 }

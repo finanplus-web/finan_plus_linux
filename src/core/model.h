@@ -254,7 +254,7 @@ gboolean app_money_fits(const AppState *s, Cents minus, Cents plus);
 char *ids_new(void);
 
 /* ---------------------------------------------------------------- dinheiro (money.c) */
-/* "R$ 1.234,56" / "-R$ 0,50" — formatação própria, não depende do idioma. buf ≥ 32 */
+/* "R$ 1.234,56" / "− R$ 0,50" — formatação própria, não depende do idioma. buf ≥ 32 */
 char *money_format(Cents c, char *buf);
 char *money_fmt(Cents c); /* g_free */
 /* valor para campo de edição: "1500,50". buf ≥ 32 */

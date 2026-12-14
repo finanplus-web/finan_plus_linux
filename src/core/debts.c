@@ -3,6 +3,7 @@
  */
 #include "debts.h"
 #include "assist.h"
+#include "ops.h"
 #include <string.h>
 
 gboolean debt_is_category(const char *c) {
@@ -99,4 +100,59 @@ char *debts_summary(const AppState *s, char *(*money)(Cents)) {
     int y, m, dd;
     day_to_ymd(next->date, &y, &m, &dd);
     return g_strdup_printf("%s · %s de %s em %02d/%02d", n, open == 1 ? "parcela" : "próxima parcela", v, dd, m);
+}
+
+gboolean category_is_payment_like(const char *c) {
+    static const char *const L[] = {"cartao de credito", "cartao", "limite especial", "cheque especial"};
+    g_autofree char *f = text_fold(c ? c : "");
+    for (guint i = 0; i < G_N_ELEMENTS(L); i++) if (strcmp(f, L[i]) == 0) return TRUE;
+    return FALSE;
+}
+
+static Limit *limit_of(AppState *s, const char *c) {
+    for (guint i = 0; i < s->limits->len; i++) if (strcmp(((Limit *)s->limits->pdata[i])->category, c) == 0) return s->limits->pdata[i];
+    return NULL;
+}
+
+gboolean categories_migrate(AppState *s) {
+    gboolean changed = FALSE;
+    GPtrArray *exp = s->cats[KIND_EXPENSE];
+    guint keep = 0;
+    for (guint i = 0; i < exp->len; i++) if (!category_is_payment_like(exp->pdata[i])) keep++;
+    /* nunca deixa a lista vazia */
+    if (keep != exp->len && keep > 0) {
+        for (guint i = exp->len; i-- > 0;) if (category_is_payment_like(exp->pdata[i])) g_ptr_array_remove_index(exp, i);
+        changed = TRUE;
+    }
+    g_autoptr(GPtrArray) loans = g_ptr_array_new_with_free_func(g_free);
+    for (guint i = 0; i < exp->len; i++) {
+        const char *c = exp->pdata[i];
+        if (debt_is_category(c) && strcmp(c, DEBT_CATEGORY) != 0) g_ptr_array_add(loans, g_strdup(c));
+    }
+    for (guint i = 0; i < loans->len; i++) {
+        const char *old = loans->pdata[i];
+        if (!app_has_category(s, KIND_EXPENSE, DEBT_CATEGORY)) {
+            if (!ops_rename_category(s, KIND_EXPENSE, old, DEBT_CATEGORY, NULL)) continue;
+        } else {
+            for (guint k = exp->len; k-- > 0;) if (strcmp(exp->pdata[k], old) == 0) g_ptr_array_remove_index(exp, k);
+            for (guint k = 0; k < s->txs->len; k++) {
+                Tx *t = s->txs->pdata[k];
+                if (t->kind == KIND_EXPENSE && strcmp(t->category, old) == 0) tx_set_str(&t->category, DEBT_CATEGORY);
+            }
+            for (guint k = 0; k < s->recurring->len; k++) {
+                Recurring *r = s->recurring->pdata[k];
+                if (r->kind == KIND_EXPENSE && strcmp(r->category, old) == 0) tx_set_str(&r->category, DEBT_CATEGORY);
+            }
+            Limit *l = limit_of(s, old);
+            if (l) {
+                if (!limit_of(s, DEBT_CATEGORY)) {
+                    Cents v = l->value;
+                    g_ptr_array_remove(s->limits, l);
+                    g_ptr_array_add(s->limits, limit_new(DEBT_CATEGORY, v));
+                } else g_ptr_array_remove(s->limits, l);
+            }
+        }
+        changed = TRUE;
+    }
+    return changed;
 }

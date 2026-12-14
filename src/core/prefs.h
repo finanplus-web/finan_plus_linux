@@ -45,6 +45,14 @@ typedef struct {
     int window_height;
     gboolean window_maximized;
     gboolean sidebar_compact; /* barra lateral recolhida: só os ícones */
+    /* Backup automático (BACKUP-AUTOMATICO.md): pasta ("" = desligado), cópias guardadas, última cópia e erro.
+     * A senha fica cifrada com a chave dos dados (store.h), nunca aqui. */
+    gboolean cats_migrated; /* migração das categorias da 1.11 do Android já feita neste computador */
+    char *auto_backup_dir;
+    int auto_backup_keep;
+    gint64 auto_backup_last;   /* g_get_real_time() da última cópia; 0 = nunca */
+    char *auto_backup_file;
+    char *auto_backup_error;
     /* espaçamento da interface (só neste computador): DENSITY_DEFAULT, DENSITY_COMPACT ou DENSITY_COMFY */
     int density;
     char *last_notified;       /* "AAAA-MM-DD" do último aviso, para não repetir no mesmo dia */

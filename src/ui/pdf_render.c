@@ -7,6 +7,7 @@
  * O layout roda duas vezes: a primeira só conta as páginas (para o rodapé "Página n de N"),
  * a segunda desenha.
  */
+#include "core/assist.h"
 #include "pdf.h"
 #include "theme.h"
 #include "core/report.h"
@@ -202,7 +203,8 @@ static void header(Pen *p) {
     text(p, "FINAN+", M, 40, 10, 0xCCFFFFFF, TRUE, AL_LEFT, 0);
     text(p, "Relatório financeiro", M, 68, 24, WHITE, TRUE, AL_LEFT, 0);
     char a[11], b[11];
-    g_autofree char *per = g_strdup_printf("%s a %s · %d dia(s)", day_br(r->from, a), day_br(r->to, b), r->days);
+    g_autofree char *nd = br_plural(r->days, "dia", "dias");
+    g_autofree char *per = g_strdup_printf("%s a %s · %s", day_br(r->from, a), day_br(r->to, b), nd);
     text(p, per, M, 92, 12, WHITE, FALSE, AL_LEFT, 0);
     g_autoptr(GDateTime) now = g_date_time_new_now_local();
     Day today = day_today();
@@ -523,7 +525,8 @@ static void layout(Pen *p, const AppState *s, gboolean include_txs) {
     accounts_and_goals(p);
 
     if (include_txs) {
-        g_autofree char *sub = g_strdup_printf("%u lançamento(s), incluindo pendentes. Pagamentos de fatura aparecem, mas não contam como despesa.", r->txs->len);
+        g_autofree char *nl = br_plural((int)r->txs->len, "lançamento", "lançamentos");
+        g_autofree char *sub = g_strdup_printf("%s, incluindo pendentes. Pagamentos de fatura aparecem, mas não contam como despesa.", nl);
         section(p, "Lançamentos do período", sub, 60);
         if (!r->txs->len) note(p, "Nenhum lançamento no período.");
         else tx_table(p, s);

@@ -2,6 +2,21 @@
 
 ## Não lançado
 
+### Backup automático
+
+- **Backup automático** em Ajustes › Dados (como no Android 1.7): uma cópia por dia, criptografada com senha (AES-256-GCM, PBKDF2), numa pasta que você escolhe, do computador, de um pendrive ou sincronizada. Guarda as últimas 7, 14, 30 ou 60 cópias e só apaga arquivos com o nome `finan-plus-auto-…`; o resto da pasta não é tocado. A senha fica cifrada neste computador, junto com os dados. **Restaurar** reconhece essas cópias e pede a senha, inclusive as feitas pelo app Android, que usa o mesmo formato.
+
+### Despesas compartilhadas: comprovante e histórico
+
+- **Comprovante** (como no Android 1.9): nos detalhes da despesa, "Imagem" salva um PNG e "PDF" salva um PDF com o total, quem pagou, o que já foi recebido, o que falta e quem deve quanto, com o ícone e o nome do Finan+. Bom para mandar no grupo.
+- **Histórico**: em Meu dinheiro, "Buscar no histórico" (ou "Ver todas") abre todas as despesas, com busca por nome, pessoa ou observação e filtro por situação (pendentes, parcialmente pagas, quitadas).
+
+### Categorias e textos
+
+- **Categorias como no Android 1.11**: "Cartão de Crédito", "Cartão", "Limite Especial" e "Cheque especial" saem da lista de despesas (cartão é forma de pagamento), e "Empréstimo" ou "Financiamento" vira **Dívidas**, com lançamentos, recorrências e limites. Acontece uma vez por computador e também ao restaurar um backup antigo; lançamentos antigos guardam o nome que tinham.
+- **Sinal de menos tipográfico**: valores negativos aparecem como "− R$ 0,50", como no Android.
+- **Plurais certos** no lugar de "conta(s)", "lançamento(s)", "recorrência(s)", "dia(s)" e parecidos.
+
 ### Correções da auditoria de 14/12/2026
 
 - **Saldo igual em todas as telas:** editar um lançamento já pago para uma data futura deixava o Saldo atual diferente do gráfico e dos relatórios. Agora ele entra hoje e guarda a data escolhida como prevista, como já acontecia num lançamento novo.

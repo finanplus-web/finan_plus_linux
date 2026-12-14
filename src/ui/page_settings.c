@@ -5,9 +5,11 @@
  * seção escolhida aberta à direita, como nas configurações do GNOME. Janelas estreitas: cartões que
  * abrem e fecham com o botão + / −.
  */
+#include "core/assist.h"
 #include "pages.h"
 #include "core/features.h"
 #include "core/donation.h"
+#include "core/autobackup.h"
 #include "charts.h"
 #include "theme.h"
 #include "widgets.h"
@@ -498,7 +500,8 @@ static GtkWidget *assistant(void) {
     switch_row(list, "Perguntas rápidas", "Ex.: “quanto gastei com mercado em agosto?”", pr->assist_ask, set_a_ask);
     w_add(content, list);
     if (pr->dismissed_tips->len) {
-        g_autofree char *l = g_strdup_printf("Restaurar %u dica(s) dispensada(s)", pr->dismissed_tips->len);
+        g_autofree char *l = pr->dismissed_tips->len == 1 ? g_strdup("Restaurar 1 dica dispensada")
+                                                         : g_strdup_printf("Restaurar %u dicas dispensadas", pr->dismissed_tips->len);
         GtkWidget *p = w_pill(l, restore_tips, NULL, NULL);
         gtk_widget_set_halign(p, GTK_ALIGN_START);
         w_add(content, p);
@@ -515,7 +518,8 @@ static GtkWidget *assistant(void) {
                    "corrigir a categoria de um lançamento corrige o aprendizado, e apagar o lançamento apaga o que ele ensinou."));
     for (int k = 1; k >= 0; k--) {
         Categorizer *c = categorizer_build(APP->state, (Kind)k, APP->dict);
-        g_autofree char *eb = g_strdup_printf("%s · %d lançamento(s) analisado(s)", k == KIND_EXPENSE ? "Despesas" : "Receitas", categorizer_training_size(c));
+        int nt = categorizer_training_size(c);
+        g_autofree char *eb = g_strdup_printf("%s · %d %s", k == KIND_EXPENSE ? "Despesas" : "Receitas", nt, nt == 1 ? "lançamento analisado" : "lançamentos analisados");
         w_add(lb, w_eyebrow(eb));
         g_autoptr(GPtrArray) words = categorizer_learned_words(c, 6);
         if (!words->len) w_add(lb, note("Ainda não há palavras repetidas o suficiente."));
@@ -551,7 +555,8 @@ static void new_rec(gpointer u) { (void)u; editor_recurring(NULL); }
 static GtkWidget *recurring(void) {
     const AppState *s = APP->state;
     GtkWidget *content;
-    g_autofree char *sum = s->recurring->len ? g_strdup_printf("%u recorrência(s) cadastrada(s)", s->recurring->len)
+    g_autofree char *sum = s->recurring->len == 1 ? g_strdup("1 recorrência cadastrada")
+                         : s->recurring->len ? g_strdup_printf("%u recorrências cadastradas", s->recurring->len)
                                              : g_strdup("Nenhuma recorrência cadastrada");
     GtkWidget *card = section_begin("recorrencias", "Recorrências", sum, &content);
     if (!feature_visible(s, FEATURE_RECURRING)) {
@@ -588,9 +593,24 @@ static void d_pdf(gpointer u) { (void)u; report_pdf_dialog(APP->filters.from, AP
 static void d_restore(gpointer u) { (void)u; data_restore_backup(); }
 static void d_wipe(gpointer u) { (void)u; data_wipe(); }
 
+static void ab_enable(gpointer u) { (void)u; data_auto_backup_enable(); }
+static void ab_folder(gpointer u) { (void)u; data_auto_backup_change_folder(); }
+static void ab_password(gpointer u) { (void)u; data_auto_backup_change_password(); }
+static void ab_disable(gpointer u) { (void)u; data_auto_backup_disable(); }
+static void ab_now(gpointer u) { (void)u; app_auto_backup(TRUE); }
+static void on_keep(GObject *o, GParamSpec *ps, gpointer u) {
+    (void)ps; (void)u;
+    int i = row_combo_get(GTK_WIDGET(o));
+    if (i < 0 || i > 3) return;
+    APP->prefs->auto_backup_keep = AUTOBACKUP_KEEP_OPTIONS[i];
+    save_prefs();
+}
+
 static GtkWidget *data(void) {
     GtkWidget *content;
-    GtkWidget *card = section_begin("dados", "Dados", "Backup, restauração, CSV e relatório em PDF", &content);
+    GtkWidget *card = section_begin("dados", "Dados", APP->prefs->auto_backup_dir && *APP->prefs->auto_backup_dir
+                                    ? "Backup automático ligado · restauração, CSV e relatório em PDF"
+                                    : "Backup, restauração, CSV e relatório em PDF", &content);
     GtkWidget *g = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(g), 8);
     gtk_grid_set_row_spacing(GTK_GRID(g), 8);
@@ -603,6 +623,52 @@ static GtkWidget *data(void) {
     w_add(content, g);
     w_add(content, note("O backup JSON é compatível com o Finan+ web e com o app Android: dá para levar os dados de um para o outro. "
                         "O backup não é criptografado: guarde em local seguro."));
+    /* backup automático (Android 1.7): uma cópia por dia, criptografada com senha, numa pasta escolhida */
+    Prefs *p = APP->prefs;
+    gboolean on = p->auto_backup_dir && *p->auto_backup_dir;
+    GtkWidget *ab = w_vbox(8);
+    gtk_widget_set_margin_top(ab, 10);
+    w_add(ab, w_label("Backup automático", "heading"));
+    GtkWidget *list = boxed();
+    if (!on) {
+        GtkWidget *r = manage_row(list, "Desligado", "Uma cópia por dia, criptografada com senha, numa pasta que você escolhe: do computador, de um pendrive ou sincronizada (Syncthing, Nextcloud, Google Drive).");
+        suffix(r, w_pill("Escolher pasta e ligar", ab_enable, NULL, NULL));
+        w_add(ab, list);
+        w_add(ab, note("As cópias abrem também no app Android (Ajustes › Dados › Restaurar), com a mesma senha."));
+    } else {
+        g_autofree char *base = g_path_get_basename(p->auto_backup_dir);
+        GtkWidget *r = manage_row(list, base, p->auto_backup_dir);
+        adw_action_row_add_prefix(ADW_ACTION_ROW(r), w_icon("folder", 20));
+        suffix(r, w_pill("Trocar pasta", ab_folder, NULL, NULL));
+        g_autofree char *last = NULL;
+        if (p->auto_backup_last > 0 && p->auto_backup_file && *p->auto_backup_file) {
+            g_autoptr(GDateTime) dt = g_date_time_new_from_unix_local(p->auto_backup_last / G_USEC_PER_SEC);
+            g_autofree char *when = g_date_time_format(dt, "%d/%m/%Y às %H:%M");
+            last = g_strdup_printf("%s · %s", when, p->auto_backup_file);
+        } else last = g_strdup("Ainda nenhuma cópia");
+        GtkWidget *lr = manage_row(list, "Última cópia", last);
+        suffix(lr, w_pill("Fazer agora", ab_now, NULL, NULL));
+        static const char *const KEEP[] = {"7 cópias", "14 cópias", "30 cópias", "60 cópias"};
+        int ksel = 1;
+        for (int i = 0; i < 4; i++) if (AUTOBACKUP_KEEP_OPTIONS[i] == p->auto_backup_keep) ksel = i;
+        GtkWidget *kr = row_combo("Guardar as últimas", KEEP, 4, ksel);
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(kr), "As mais antigas com o nome finan-plus-auto-… são apagadas; o resto da pasta não é tocado.");
+        g_signal_connect(kr, "notify::selected", G_CALLBACK(on_keep), NULL);
+        gtk_list_box_append(GTK_LIST_BOX(list), kr);
+        w_add(ab, list);
+        if (p->auto_backup_error && *p->auto_backup_error) {
+            GtkWidget *er = w_label_wrap(p->auto_backup_error, "fin-red caption");
+            w_add(ab, er);
+        }
+        GtkWidget *btns = w_hbox(8);
+        w_add(btns, w_pill("Trocar senha", ab_password, NULL, NULL));
+        GtkWidget *off = w_button("Desligar", NULL, "fin-pill danger", ab_disable, NULL, NULL);
+        w_add(btns, off);
+        w_add(ab, btns);
+        w_add(ab, note("Uma cópia por dia enquanto o Finan+ estiver aberto (e logo ao abrir). Para restaurar, use Restaurar e digite a senha. "
+                       "Trocar a senha vale para as próximas cópias; as antigas continuam abrindo com a senha antiga."));
+    }
+    w_add(content, ab);
     return card;
 }
 
