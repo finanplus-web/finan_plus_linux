@@ -1,6 +1,6 @@
 # Changelog — Finan+ para Linux
 
-## Não lançado
+## 1.6.0 — Backup automático, comprovantes e correções da auditoria (14/12/2026)
 
 ### Backup automático
 

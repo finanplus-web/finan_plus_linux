@@ -1,6 +1,6 @@
 # Finan+ para Linux — todas as funcionalidades
 
-Lista completa do que o app faz e de onde fica cada coisa, comparada com o app Android. O código C do núcleo é uma tradução direta do Kotlin e passa nos mesmos casos de teste (núcleo, assistente, relatório, período, calendário e simulador). Desde a 1.5.0 lê e grava o mesmo backup do app Android 1.19 e do Finan+ web (as telas de despesas compartilhadas, saldo acumulado por mês e recursos ocultos ainda não existem aqui), menos as que só fazem sentido no celular (veja o fim desta página).
+Lista completa do que o app faz e de onde fica cada coisa, comparada com o app Android. O código C do núcleo é uma tradução direta do Kotlin e passa nos mesmos casos de teste (núcleo, assistente, relatório, período, calendário e simulador). Desde a 1.5.0 lê e grava o mesmo backup do app Android 1.19 e do Finan+ web (despesas compartilhadas, saldo acumulado por mês e recursos ocultos também já têm tela aqui), menos as que só fazem sentido no celular (veja o fim desta página).
 
 ## Janela para computador e notebook
 

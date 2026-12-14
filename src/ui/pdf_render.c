@@ -226,7 +226,7 @@ static void kpis(Pen *p) {
     struct { const char *t; Cents v; guint32 c; const char *sub; } big[3] = {
         {"Receitas", r->income, GREEN, s1},
         {"Despesas", r->expense, RED, s2},
-        {"Saldo do período", report_balance(r), report_balance(r) < 0 ? RED : ACCENT, srt},
+        {"Resultado do período", report_balance(r), report_balance(r) < 0 ? RED : ACCENT, srt},
     };
     for (int i = 0; i < 3; i++) {
         double x = M + i * (w3 + gap);
