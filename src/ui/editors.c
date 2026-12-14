@@ -7,6 +7,8 @@
 #include "pages.h"
 #include "core/features.h"
 #include "core/shared.h"
+#include "shared_receipt.h"
+#include "core/assist.h"
 #include "widgets.h"
 #include "core/finance.h"
 #include <string.h>
@@ -1364,6 +1366,61 @@ static void act_delete(gpointer p) {
                 act_delete_ok, sh_act(a->dlg, a->expense, NULL), sh_act_free);
 }
 
+/* comprovante (Android 1.9): imagem PNG ou PDF, para mandar no grupo */
+typedef struct { char *id; gboolean pdf; } RcptCtx;
+
+static void receipt_saved(GObject *src, GAsyncResult *res, gpointer p) {
+    RcptCtx *c = p;
+    g_autoptr(GError) e = NULL;
+    app_external_end();
+    g_autoptr(GFile) f = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(src), res, &e);
+    const SharedExpense *x = f && !APP->locked ? app_shared(APP->state, c->id) : NULL;
+    if (x) {
+        g_autofree char *path = g_file_get_path(f);
+        if (!path) dlg_notice("Não foi possível salvar", "Escolha uma pasta deste computador.");
+        else if (shared_receipt_write(x, path, c->pdf, &e)) {
+            g_autofree char *name = g_file_get_basename(f);
+            app_toast("Comprovante salvo: %s", name);
+        } else dlg_notice("Não foi possível salvar o comprovante", e->message);
+    }
+    g_free(c->id);
+    g_free(c);
+}
+
+/* "comprovante-mercado-do-mes-2026-11-02" (como o Android) */
+static char *receipt_base(const SharedExpense *x) {
+    g_autofree char *f = text_fold(x->name);
+    GString *slug = g_string_new(NULL);
+    for (const char *p = f; *p && slug->len < 40; p++) {
+        if (g_ascii_isalnum(*p)) g_string_append_c(slug, *p);
+        else if (slug->len && slug->str[slug->len - 1] != '-') g_string_append_c(slug, '-');
+    }
+    while (slug->len && slug->str[slug->len - 1] == '-') g_string_truncate(slug, slug->len - 1);
+    if (!slug->len) g_string_append(slug, "despesa");
+    char d[11];
+    g_autofree char *s = g_string_free(slug, FALSE);
+    return g_strdup_printf("comprovante-%s-%s", s, day_iso(x->date, d));
+}
+
+static void save_receipt(const char *id, gboolean pdf) {
+    const SharedExpense *x = app_shared(APP->state, id);
+    if (!x) return;
+    g_autofree char *base = receipt_base(x);
+    g_autofree char *name = g_strdup_printf("%s.%s", base, pdf ? "pdf" : "png");
+    GtkFileDialog *d = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(d, pdf ? "Salvar comprovante em PDF" : "Salvar comprovante como imagem");
+    gtk_file_dialog_set_initial_name(d, name);
+    RcptCtx *c = g_new0(RcptCtx, 1);
+    c->id = g_strdup(id);
+    c->pdf = pdf;
+    app_external_begin();
+    gtk_file_dialog_save(d, APP->window, APP->files, receipt_saved, c);
+    g_object_unref(d);
+}
+
+static void act_png(gpointer p) { save_receipt(((ShAct *)p)->expense, FALSE); }
+static void act_pdf(gpointer p) { save_receipt(((ShAct *)p)->expense, TRUE); }
+
 void shared_sheet(const char *id) {
     SharedExpense *x = app_shared(APP->state, id);
     if (!x) return;
@@ -1454,8 +1511,116 @@ void shared_sheet(const char *id) {
     gtk_widget_set_halign(acts, GTK_ALIGN_CENTER);
     gtk_widget_set_margin_top(acts, 8);
     w_add(acts, w_pill("Editar", act_edit, sh_act(d, x->id, NULL), sh_act_free));
+    w_add(acts, w_button("Imagem", "download", "fin-pill", act_png, sh_act(d, x->id, NULL), sh_act_free));
+    w_add(acts, w_button("PDF", "picture-as-pdf", "fin-pill", act_pdf, sh_act(d, x->id, NULL), sh_act_free));
     GtkWidget *del = w_button("Excluir", NULL, "destructive-action pill", act_delete, sh_act(d, x->id, NULL), sh_act_free);
     w_add(acts, del);
     w_add(c, acts);
     adw_dialog_present(d, GTK_WIDGET(APP->window));
+}
+
+/* ---- histórico: todas as despesas, com busca (nome, observação, participantes) e situação (Android 1.9) */
+
+typedef struct { GtkWidget *search, *state, *list; AdwDialog *dlg; } ShHist;
+
+static void hist_open(GtkButton *b, ShHist *h) {
+    g_autofree char *id = g_strdup(g_object_get_data(G_OBJECT(b), "id"));
+    adw_dialog_force_close(h->dlg);
+    shared_sheet(id);
+}
+
+static gboolean hist_match(const SharedExpense *x, const char *q, int st) {
+    if (st > 0) {
+        SharedSummary sm;
+        shared_summary(x, &sm);
+        SharedState s = shared_state(&sm);
+        shared_summary_clear(&sm);
+        if ((int)s != st - 1) return FALSE;
+    }
+    if (!*q) return TRUE;
+    GString *all = g_string_new(x->name);
+    g_string_append_printf(all, " %s", x->note);
+    for (guint i = 0; i < x->people->len; i++) g_string_append_printf(all, " %s", ((SharedPerson *)x->people->pdata[i])->name);
+    g_autofree char *f = text_fold(all->str);
+    g_string_free(all, TRUE);
+    return strstr(f, q) != NULL;
+}
+
+static void hist_fill(ShHist *h) {
+    w_clear(h->list);
+    g_autofree char *q = text_fold(gtk_editable_get_text(GTK_EDITABLE(h->search)));
+    int st = (int)gtk_drop_down_get_selected(GTK_DROP_DOWN(h->state));
+    g_autoptr(GPtrArray) all = shared_sorted(APP->state);
+    int shown = 0;
+    for (guint i = 0; i < all->len; i++) {
+        const SharedExpense *x = all->pdata[i];
+        if (!hist_match(x, q, st)) continue;
+        SharedSummary sm;
+        shared_summary(x, &sm);
+        SharedState s = shared_state(&sm);
+        GtkWidget *btn = gtk_button_new();
+        gtk_widget_add_css_class(btn, "fin-row");
+        GtkWidget *row = w_hbox(10);
+        GtkWidget *t = w_vbox(2);
+        gtk_widget_set_hexpand(t, TRUE);
+        GtkWidget *n = w_label(x->name, "heading");
+        gtk_label_set_ellipsize(GTK_LABEL(n), PANGO_ELLIPSIZE_END);
+        w_add(t, n);
+        char dt[11];
+        g_autofree char *sub = g_strdup_printf("%s · %u pessoas · %s", day_br(x->date, dt), x->people->len, shared_state_label(s));
+        GtkWidget *sl = w_label(sub, "fin-muted caption");
+        gtk_label_set_ellipsize(GTK_LABEL(sl), PANGO_ELLIPSIZE_END);
+        w_add(t, sl);
+        w_add(row, t);
+        w_add(row, w_money(s == SHARED_SETTLED ? x->total : shared_pending(&sm), s == SHARED_SETTLED ? "fin-muted" : "fin-red heading"));
+        shared_summary_clear(&sm);
+        gtk_button_set_child(GTK_BUTTON(btn), row);
+        g_object_set_data_full(G_OBJECT(btn), "id", g_strdup(x->id), g_free);
+        g_signal_connect(btn, "clicked", G_CALLBACK(hist_open), h);
+        w_add(h->list, btn);
+        shown++;
+    }
+    if (!shown) w_add(h->list, w_label_wrap("Nenhuma despesa com esses filtros.", "fin-muted"));
+}
+
+static void hist_changed(GObject *o, GParamSpec *ps, ShHist *h) { (void)o; (void)ps; hist_fill(h); }
+static void hist_search(GtkSearchEntry *e, ShHist *h) { (void)e; hist_fill(h); }
+
+void shared_history(void) {
+    ShHist *h = g_new0(ShHist, 1);
+    AdwDialog *d = adw_dialog_new();
+    h->dlg = d;
+    g_object_set_data_full(G_OBJECT(d), "hist", h, g_free);
+    adw_dialog_set_title(d, "Despesas compartilhadas");
+    adw_dialog_set_content_width(d, 560);
+    adw_dialog_set_content_height(d, 640);
+    GtkWidget *tv = adw_toolbar_view_new();
+    adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(tv), adw_header_bar_new());
+    GtkWidget *box = w_vbox(10);
+    gtk_widget_set_margin_start(box, 18);
+    gtk_widget_set_margin_end(box, 18);
+    gtk_widget_set_margin_top(box, 12);
+    gtk_widget_set_margin_bottom(box, 18);
+    GtkWidget *bar = w_hbox(8);
+    h->search = gtk_search_entry_new();
+    gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(h->search), "Buscar por nome, pessoa ou observação");
+    gtk_widget_set_hexpand(h->search, TRUE);
+    static const char *const STATES[] = {"Todas", "Pendentes", "Parcialmente pagas", "Quitadas", NULL};
+    h->state = gtk_drop_down_new_from_strings(STATES);
+    w_add(bar, h->search);
+    w_add(bar, h->state);
+    w_add(box, bar);
+    GtkWidget *sw = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sw), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_widget_set_vexpand(sw, TRUE);
+    h->list = w_vbox(4);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), h->list);
+    w_add(box, sw);
+    adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), box);
+    adw_dialog_set_child(d, tv);
+    g_signal_connect(h->search, "search-changed", G_CALLBACK(hist_search), h);
+    g_signal_connect(h->state, "notify::selected", G_CALLBACK(hist_changed), h);
+    hist_fill(h);
+    adw_dialog_present(d, GTK_WIDGET(APP->window));
+    gtk_widget_grab_focus(h->search);
 }

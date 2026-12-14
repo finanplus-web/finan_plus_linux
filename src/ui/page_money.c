@@ -356,6 +356,7 @@ static GtkWidget *debts(void) {
 /* ---------------------------------------------------------------- despesas compartilhadas (Android 1.8) */
 
 static void new_shared(gpointer u) { (void)u; editor_shared(NULL); }
+static void open_shared_history(gpointer u) { (void)u; shared_history(); }
 static void shared_clicked(GtkButton *b, gpointer u) { (void)u; shared_sheet(g_object_get_data(G_OBJECT(b), "id")); }
 
 #define SHARED_SHOWN 6
@@ -402,10 +403,11 @@ static GtkWidget *shared_card(void) {
         g_signal_connect(btn, "clicked", G_CALLBACK(shared_clicked), NULL);
         w_add(c, btn);
     }
-    if (list->len > SHARED_SHOWN) {
-        g_autofree char *more = g_strdup_printf("Mostrando as %d mais recentes de %u.", SHARED_SHOWN, list->len);
-        w_add(c, w_label_wrap(more, "fin-muted caption"));
-    }
+    /* histórico completo, com busca e situação */
+    g_autofree char *more = list->len > SHARED_SHOWN ? g_strdup_printf("Ver todas (%u)", list->len) : g_strdup("Buscar no histórico");
+    GtkWidget *ml = w_more_link(more, open_shared_history, NULL, NULL);
+    gtk_widget_set_halign(ml, GTK_ALIGN_START);
+    w_add(c, ml);
     return c;
 }
 

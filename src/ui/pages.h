@@ -49,6 +49,7 @@ void data_auto_backup_change_folder(void);
 void data_auto_backup_change_password(void);
 void data_auto_backup_disable(void);
 void shared_sheet(const char *id);
+void shared_history(void);
 /* lançamento novo já com a data [on] (calendário); numa data futura começa pendente */
 void editor_tx_on(Kind kind, Day on, const char *id);
 void editor_goal(const char *id);
