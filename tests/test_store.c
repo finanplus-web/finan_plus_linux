@@ -122,6 +122,97 @@ static void test_wrong_key_is_reported_not_overwritten(void) {
     rm_rf(dir);
 }
 
+
+/* auditoria de 14/12/2026 (B9): chaveiro fora do ar é um erro próprio (dá para tentar de novo); quem começa do zero
+ * nessa hora continua abrindo os dados novos quando o chaveiro volta, e o arquivo guardado segue abrindo com a chave
+ * do chaveiro. FINAN_PLUS_FAKE_KEYRING simula o chaveiro. */
+static void test_keyring_unavailable(void) {
+    g_autofree char *dir = tmpdir();
+    g_autoptr(GError) e = NULL;
+    guint8 k1[32];
+    for (int i = 0; i < 32; i++) k1[i] = (guint8)(i * 7 + 1);
+    g_autofree char *k1b64 = g_base64_encode(k1, sizeof k1);
+
+    /* 1. chave no chaveiro, dados gravados com ela */
+    g_setenv("FINAN_PLUS_FAKE_KEYRING", k1b64, TRUE);
+    Store *st = store_open(dir, &e);
+    g_assert_no_error(e);
+    g_assert_cmpint(store_key_source(st), ==, KEY_SOURCE_KEYRING);
+    g_autoptr(AppState) old = app_state_new();
+    g_ptr_array_add(old->txs, tx_new("antigo", KIND_EXPENSE, 100, 20000, "Antigo", "Outros", TRUE, "main", ""));
+    g_assert_true(store_save(st, old, &e));
+    store_free(st);
+
+    /* 2. chaveiro fora do ar: erro próprio, nada é sobrescrito */
+    g_setenv("FINAN_PLUS_FAKE_KEYRING", "indisponivel", TRUE);
+    st = store_open(dir, &e);
+    g_assert_nonnull(st);
+    g_assert_error(e, STORE_ERROR, STORE_ERROR_KEYRING_UNAVAILABLE);
+    g_clear_error(&e);
+    g_assert_false(store_save(st, old, &e));
+    g_clear_error(&e);
+
+    /* 3. a pessoa começa do zero com o chaveiro ainda fora do ar: chave nova vai para o arquivo */
+    g_autofree char *moved = store_quarantine(st, &e);
+    g_assert_no_error(e);
+    g_assert_cmpint(store_key_source(st), ==, KEY_SOURCE_FILE);
+    g_autoptr(AppState) fresh = app_state_new();
+    g_ptr_array_add(fresh->txs, tx_new("novo", KIND_EXPENSE, 200, 20001, "Novo", "Outros", TRUE, "main", ""));
+    g_assert_true(store_save(st, fresh, &e));
+    store_free(st);
+
+    /* 4. o chaveiro volta: os dados novos abrem (chave do arquivo) */
+    g_setenv("FINAN_PLUS_FAKE_KEYRING", k1b64, TRUE);
+    st = store_open(dir, &e);
+    g_assert_no_error(e);
+    g_autoptr(AppState) back = store_load(st, NULL, &e);
+    g_assert_no_error(e);
+    g_assert_nonnull(back);
+    g_assert_cmpstr(((Tx *)back->txs->pdata[0])->id, ==, "novo");
+    g_assert_true(store_save(st, back, &e));
+    store_free(st);
+
+    /* e o arquivo guardado continua abrindo com a chave do chaveiro */
+    g_autofree char *raw = NULL;
+    gsize len = 0;
+    g_assert_true(g_file_get_contents(moved, &raw, &len, NULL));
+    g_unsetenv("FINAN_PLUS_FAKE_KEYRING");
+    g_autofree char *dir2 = tmpdir();
+    g_autofree char *kp = g_build_filename(dir2, "chave", NULL);
+    g_assert_true(g_file_set_contents(kp, k1b64, -1, NULL));
+    st = store_open(dir2, &e);
+    g_assert_no_error(e);
+    g_autofree char *plain = store_open_sealed(st, (const guint8 *)raw, len, NULL);
+    g_assert_nonnull(plain);
+    g_assert_nonnull(strstr(plain, "antigo"));
+    store_free(st);
+    rm_rf(dir2);
+    rm_rf(dir);
+}
+
+/* auditoria de 14/12/2026 (B10): cópia cifrada antes de restaurar um backup */
+static void test_save_copy(void) {
+    g_autofree char *dir = tmpdir();
+    g_autoptr(GError) e = NULL;
+    Store *st = store_open(dir, &e);
+    g_autoptr(AppState) s = app_state_new();
+    g_ptr_array_add(s->txs, tx_new("x", KIND_EXPENSE, 100, 20000, "Guardado", "Outros", TRUE, "main", ""));
+    g_autofree char *path = store_save_copy(st, s, "antes-de-restaurar-teste", &e);
+    g_assert_no_error(e);
+    g_assert_true(g_str_has_suffix(path, "dados.fin.antes-de-restaurar-teste"));
+    g_autofree char *raw = NULL;
+    gsize len = 0;
+    g_assert_true(g_file_get_contents(path, &raw, &len, NULL));
+    g_assert_null(memmem(raw, len, "Guardado", 8));
+    g_autofree char *plain = store_open_sealed(st, (const guint8 *)raw, len, NULL);
+    g_assert_nonnull(strstr(plain, "Guardado"));
+    GStatBuf sb;
+    g_assert_cmpint(g_stat(path, &sb), ==, 0);
+    g_assert_cmpint(sb.st_mode & 077, ==, 0);
+    store_free(st);
+    rm_rf(dir);
+}
+
 static void test_prefs_and_pin(void) {
     g_autofree char *dir = tmpdir();
     Prefs *p = prefs_load(dir);
@@ -202,6 +293,8 @@ int main(int argc, char **argv) {
     g_test_add_func("/store/seal-round-trip-and-tamper", test_seal_round_trip_and_tamper);
     g_test_add_func("/store/save-load", test_save_load);
     g_test_add_func("/store/wrong-key-reported", test_wrong_key_is_reported_not_overwritten);
+    g_test_add_func("/store/keyring-unavailable", test_keyring_unavailable);
+    g_test_add_func("/store/save-copy", test_save_copy);
     g_test_add_func("/prefs/prefs-and-pin", test_prefs_and_pin);
     g_test_add_func("/prefs/pin-limit-persists", test_pin_limit_persists);
     return g_test_run();

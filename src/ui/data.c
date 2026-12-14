@@ -72,16 +72,41 @@ void data_export_backup(void) {
 typedef struct { AppState *s; } Holder;
 static void holder_free(gpointer p) { Holder *h = p; app_state_free(h->s); g_free(h); }
 
+/* "Desfazer" no aviso: os dados de antes da restauração ficam presos ao próprio aviso e são liberados com ele */
+static void undo_restore(AdwToast *t, gpointer u) {
+    (void)u;
+    AppState *old = g_object_steal_data(G_OBJECT(t), "estado-anterior");
+    if (!old) return;
+    if (APP->locked) { app_state_free(old); return; }
+    app_state_free(APP->state);
+    APP->state = old;
+    theme_apply(APP->state->theme);
+    app_commit();
+    app_toast("Restauração desfeita");
+}
+
 static void apply_restore(gpointer p) {
     Holder *h = p;
     AppState *s = h->s;
     h->s = NULL; /* agora pertence ao app */
-    app_state_free(APP->state);
+    /* antes de substituir, guarda uma cópia cifrada dos dados atuais (dados.fin.antes-de-restaurar-…) */
+    g_autoptr(GDateTime) now = g_date_time_new_now_local();
+    g_autofree char *stamp = g_date_time_format(now, "antes-de-restaurar-%Y%m%d-%H%M%S");
+    g_autoptr(GError) e = NULL;
+    g_autofree char *copy = store_save_copy(APP->store, APP->state, stamp, &e);
+    AppState *before = APP->state;
     APP->state = s;
     generate_recurring(APP->state, APP->today);
     theme_apply(APP->state->theme);
     app_commit();
-    app_toast("Backup restaurado");
+    g_autofree char *msg = copy ? g_strdup("Backup restaurado. Os dados anteriores foram guardados numa cópia.")
+                                : g_strdup("Backup restaurado.");
+    AdwToast *t = adw_toast_new(msg);
+    adw_toast_set_timeout(t, 10);
+    adw_toast_set_button_label(t, "Desfazer");
+    g_object_set_data_full(G_OBJECT(t), "estado-anterior", before, (GDestroyNotify)app_state_free);
+    g_signal_connect(t, "button-clicked", G_CALLBACK(undo_restore), NULL);
+    adw_toast_overlay_add_toast(APP->toasts, t);
 }
 
 static void opened(GObject *src, GAsyncResult *res, gpointer u) {

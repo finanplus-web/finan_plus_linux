@@ -82,6 +82,10 @@ void notify_check(gboolean force);
 int notify_headless(GApplication *app);
 gboolean notify_autostart_set(gboolean on, GError **error);
 gboolean notify_autostart_enabled(void);
+/* regrava o início na sessão se o programa mudou de lugar (AppImage) */
+void notify_autostart_refresh(void);
+/* cancela o encerramento da verificação do login quando a janela é aberta no mesmo processo */
+void notify_headless_keep_running(void);
 
 /* sobre e atalhos */
 void show_about(void);
