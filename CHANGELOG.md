@@ -6,6 +6,11 @@
 
 - **Backup automático** em Ajustes › Dados (como no Android 1.7): uma cópia por dia, criptografada com senha (AES-256-GCM, PBKDF2), numa pasta que você escolhe, do computador, de um pendrive ou sincronizada. Guarda as últimas 7, 14, 30 ou 60 cópias e só apaga arquivos com o nome `finan-plus-auto-…`; o resto da pasta não é tocado. A senha fica cifrada neste computador, junto com os dados. **Restaurar** reconhece essas cópias e pede a senha, inclusive as feitas pelo app Android, que usa o mesmo formato.
 
+### Despesas compartilhadas: comprovante e histórico
+
+- **Comprovante** (como no Android 1.9): nos detalhes da despesa, "Imagem" salva um PNG e "PDF" salva um PDF com o total, quem pagou, o que já foi recebido, o que falta e quem deve quanto, com o ícone e o nome do Finan+. Bom para mandar no grupo.
+- **Histórico**: em Meu dinheiro, "Buscar no histórico" (ou "Ver todas") abre todas as despesas, com busca por nome, pessoa ou observação e filtro por situação (pendentes, parcialmente pagas, quitadas).
+
 ### Telas que cabem na janela e barra lateral recolhível
 
 - **Corrigido: em telas de 1366 px a página passava da janela** e cortava os cartões da direita (no Início, em Ajustes e nas outras abas). O GTK dava a todas as páginas a largura da mais larga, e o Resumo pedia uns 1540 px (as categorias com rosca, legenda e barras lado a lado). Agora cada página mede só a si mesma, as categorias do Resumo só ficam lado a lado em janelas bem largas e os botões de Contas e cartões quebram de linha. As capturas automáticas do GitHub medem a largura de cada página numa tela de 1366 px e falham se alguma passar.
