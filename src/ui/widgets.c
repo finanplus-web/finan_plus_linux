@@ -257,8 +257,26 @@ static void cb_free(gpointer p, GClosure *c) {
 
 static void on_clicked(GtkButton *b, Cb *cb) { (void)b; if (cb->fn) cb->fn(cb->data); }
 
+/* nome acessível = dica: no GTK 4 a dica vira só descrição, e um botão só com ícone era anunciado como "botão" */
+static void sync_a11y_name(GtkWidget *w, GParamSpec *ps, gpointer u) {
+    (void)ps; (void)u;
+    const char *tip = gtk_widget_get_tooltip_text(w);
+    if (tip && *tip) gtk_accessible_update_property(GTK_ACCESSIBLE(w), GTK_ACCESSIBLE_PROPERTY_LABEL, tip, -1);
+}
+
+void w_a11y_name_from_tooltip(GtkWidget *w) {
+    g_signal_connect(w, "notify::tooltip-text", G_CALLBACK(sync_a11y_name), NULL);
+    sync_a11y_name(w, NULL, NULL);
+}
+
 GtkWidget *w_button(const char *label, const char *icon, const char *classes, FinFn fn, gpointer data, GDestroyNotify destroy) {
-    GtkWidget *b = gtk_button_new();
+    return w_button_role(GTK_ACCESSIBLE_ROLE_BUTTON, label, icon, classes, fn, data, destroy);
+}
+
+GtkWidget *w_button_role(GtkAccessibleRole role, const char *label, const char *icon, const char *classes, FinFn fn, gpointer data,
+                         GDestroyNotify destroy) {
+    GtkWidget *b = g_object_new(GTK_TYPE_BUTTON, "accessible-role", role, NULL);
+    if (!label || !*label) w_a11y_name_from_tooltip(b);
     if (icon && label) {
         GtkWidget *c = adw_button_content_new();
         g_autofree char *n = icon_name(icon);
@@ -537,6 +555,7 @@ static GtkWidget *calendar_button(GtkWidget *target, gboolean allow_clear) {
     gtk_widget_add_css_class(mb, "flat");
     gtk_widget_set_valign(mb, GTK_ALIGN_CENTER);
     gtk_widget_set_tooltip_text(mb, "Escolher no calendário");
+    w_a11y_name_from_tooltip(mb);
     GtkWidget *pop = gtk_popover_new();
     GtkWidget *box = w_vbox(6);
     GtkWidget *cal = gtk_calendar_new();

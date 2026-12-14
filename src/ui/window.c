@@ -61,11 +61,18 @@ static void refresh_sidebar(void);
 static void toggle_sidebar(void);
 
 void app_refresh_page(PageId p) {
+    APP->page_stale[p] = FALSE;
     if (APP->page_refresh[p]) APP->page_refresh[p]();
 }
 
 void app_refresh(void) {
-    for (int p = 0; p < PAGE_COUNT; p++) app_refresh_page((PageId)p);
+    /* refaz só a página visível; as outras ficam marcadas e são refeitas ao abrir. Antes, cada salvamento
+     * reconstruía as seis páginas (auditoria de 14/12/2026, desempenho). A medição de largura do CI precisa de todas. */
+    gboolean all = g_getenv("FINAN_PLUS_WIDTH_REPORT") != NULL;
+    for (int p = 0; p < PAGE_COUNT; p++) {
+        if (all || (PageId)p == APP->page) app_refresh_page((PageId)p);
+        else APP->page_stale[p] = TRUE;
+    }
     refresh_sidebar();
 }
 
@@ -151,6 +158,7 @@ void app_show_page(PageId p) {
     /* Assistente oculto em Recursos do app: a página sai da lista e atalhos para ela levam ao Início */
     if (p == PAGE_ASSIST && APP->state && !feature_visible(APP->state, FEATURE_ASSISTANT)) p = PAGE_HOME;
     APP->page = p;
+    if (APP->page_stale[p]) app_refresh_page(p);
     gtk_stack_set_visible_child(GTK_STACK(W.content_stack), APP->page_root[p]);
     adw_window_title_set_title(W.title, PAGES[p].title);
     GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(W.sidebar_list), (int)p);
@@ -357,6 +365,12 @@ static gboolean tick(gpointer u) {
     Day t = day_today();
     if (t != APP->today) {
         /* virou o dia: saldos previstos, faturas, "Em atraso", resumo e recorrências do mês novo */
+        Ym old = day_ym(APP->today);
+        /* Lançamentos estava no mês corrente: acompanha a virada do mês */
+        if (day_ym(t) != old && APP->filters.from == ym_first(old) && APP->filters.to == ym_last(old)) {
+            APP->filters.from = ym_first(day_ym(t));
+            APP->filters.to = ym_last(day_ym(t));
+        }
         APP->today = t;
         if (generate_recurring(APP->state, t) > 0) app_commit();
         else app_refresh();
@@ -493,26 +507,70 @@ static void problem_quarantine(GtkButton *b, gpointer u) {
 
 static void problem_quit(GtkButton *b, gpointer u) { (void)b; (void)u; gtk_window_close(APP->window); }
 
-static GtkWidget *problem_page(const char *message) {
+/* "Tentar de novo": abre o armazenamento outra vez (ex.: depois de desbloquear o chaveiro) */
+static void problem_retry(GtkButton *b, gpointer u) {
+    (void)b; (void)u;
+    g_autoptr(GError) e = NULL;
+    Store *st = store_open(NULL, &e);
+    if (!st) { dlg_notice("Ainda não foi possível abrir", e ? e->message : "Falha desconhecida."); return; }
+    AppState *s = NULL;
+    if (!e) {
+        Dropped dr = {0};
+        s = store_load(st, &dr, &e);
+    }
+    if (e) {
+        store_free(st);
+        dlg_notice("Ainda não foi possível abrir", e->message);
+        return;
+    }
+    store_free(APP->store);
+    APP->store = st;
+    app_state_free(APP->state);
+    APP->state = s ? s : app_state_new();
+    APP->problem = FALSE;
+    if (generate_recurring(APP->state, APP->today) > 0) app_save(NULL);
+    theme_apply(APP->state->theme);
+    gtk_stack_set_visible_child_name(GTK_STACK(W.root_stack), "main");
+    if (app_lock_enabled()) app_lock();
+    app_refresh();
+    notify_check(FALSE);
+    app_toast("Dados abertos");
+}
+
+static GtkWidget *problem_page(const char *message, gboolean keyring) {
     GtkWidget *sp = adw_status_page_new();
     adw_status_page_set_icon_name(ADW_STATUS_PAGE(sp), "fin-warning-symbolic");
-    adw_status_page_set_title(ADW_STATUS_PAGE(sp), "Não foi possível abrir seus dados");
-    g_autofree char *desc = g_strdup_printf(
-        "%s\n\nIsso acontece se o chaveiro do sistema foi apagado ou trocado, ou se o arquivo foi danificado. "
-        "Você pode guardar o arquivo à parte (nada é apagado) e começar do zero, restaurando depois um backup JSON.", message);
+    adw_status_page_set_title(ADW_STATUS_PAGE(sp), keyring ? "O chaveiro do sistema não respondeu" : "Não foi possível abrir seus dados");
+    g_autofree char *desc = keyring
+        ? g_strdup_printf("%s\n\nSeus dados estão intactos. Desbloqueie o chaveiro (ou saia e entre de novo na sessão) e "
+                          "toque em Tentar de novo.", message)
+        : g_strdup_printf("%s\n\nIsso acontece se o chaveiro do sistema foi apagado ou trocado, ou se o arquivo foi "
+                          "danificado. Se o chaveiro estava bloqueado, desbloqueie e toque em Tentar de novo. Se não, você "
+                          "pode guardar o arquivo à parte (nada é apagado) e começar do zero, restaurando depois um backup JSON.",
+                          message);
     adw_status_page_set_description(ADW_STATUS_PAGE(sp), desc);
+    GtkWidget *col = w_vbox(12);
+    gtk_widget_set_halign(col, GTK_ALIGN_CENTER);
     GtkWidget *box = w_hbox(12);
     gtk_widget_set_halign(box, GTK_ALIGN_CENTER);
     GtkWidget *q = gtk_button_new_with_label("Sair");
     gtk_widget_add_css_class(q, "pill");
     g_signal_connect(q, "clicked", G_CALLBACK(problem_quit), NULL);
+    GtkWidget *retry = gtk_button_new_with_label("Tentar de novo");
+    gtk_widget_add_css_class(retry, "pill");
+    gtk_widget_add_css_class(retry, "suggested-action");
+    g_signal_connect(retry, "clicked", G_CALLBACK(problem_retry), NULL);
+    w_add(box, q);
+    w_add(box, retry);
+    w_add(col, box);
+    /* começar do zero fica como opção secundária: com o chaveiro fora do ar, quase nunca é o que a pessoa quer */
     GtkWidget *ok = gtk_button_new_with_label("Guardar o arquivo à parte e começar do zero");
-    gtk_widget_add_css_class(ok, "pill");
+    gtk_widget_add_css_class(ok, "flat");
     gtk_widget_add_css_class(ok, "destructive-action");
     g_signal_connect(ok, "clicked", G_CALLBACK(problem_quarantine), NULL);
-    w_add(box, q);
-    w_add(box, ok);
-    adw_status_page_set_child(ADW_STATUS_PAGE(sp), box);
+    w_add(col, ok);
+    adw_status_page_set_child(ADW_STATUS_PAGE(sp), col);
+    gtk_widget_grab_focus(retry);
     return sp;
 }
 
@@ -742,11 +800,12 @@ void app_activate(GtkApplication *gapp) {
     g_autoptr(GError) e = NULL;
     APP->store = store_open(NULL, &e);
     char *problem = NULL;
+    gboolean keyring_down = FALSE;
     if (!APP->store) {
         dlg_notice("Erro ao iniciar", e ? e->message : "Falha desconhecida.");
         return;
     }
-    if (e) problem = g_strdup(e->message);
+    if (e) { problem = g_strdup(e->message); keyring_down = g_error_matches(e, STORE_ERROR, STORE_ERROR_KEYRING_UNAVAILABLE); }
     g_clear_error(&e);
     if (!problem) {
         Dropped dr = {0};
@@ -782,7 +841,7 @@ void app_activate(GtkApplication *gapp) {
         adw_header_bar_set_show_title(ADW_HEADER_BAR(phb), FALSE);
         gtk_widget_add_css_class(phb, "flat");
         w_add(pbox, phb);
-        GtkWidget *pp = problem_page(problem);
+        GtkWidget *pp = problem_page(problem, keyring_down);
         gtk_widget_set_vexpand(pp, TRUE);
         w_add(pbox, pp);
         gtk_stack_add_named(GTK_STACK(W.root_stack), pbox, "problem");
@@ -803,6 +862,7 @@ void app_activate(GtkApplication *gapp) {
     W.timer = g_timeout_add_seconds(20, tick, NULL);
     if (!problem) notify_check(FALSE);
     if (!problem) app_auto_backup(FALSE);
+    notify_autostart_refresh();
     /* FINAN_PLUS_WIDTH_REPORT=1: mede a largura mínima de cada página e mostra o que a força (só para o CI) */
     if (g_getenv("FINAN_PLUS_WIDTH_REPORT")) g_timeout_add_seconds(3, width_report, NULL);
 }

@@ -17,6 +17,26 @@
 - **Sinal de menos tipográfico**: valores negativos aparecem como "− R$ 0,50", como no Android.
 - **Plurais certos** no lugar de "conta(s)", "lançamento(s)", "recorrência(s)", "dia(s)" e parecidos.
 
+### Correções da auditoria de 14/12/2026
+
+- **Saldo igual em todas as telas:** editar um lançamento já pago para uma data futura deixava o Saldo atual diferente do gráfico e dos relatórios. Agora ele entra hoje e guarda a data escolhida como prevista, como já acontecia num lançamento novo.
+- **Início fecha a conta:** "Falta receber" e "Falta pagar" passam a incluir os atrasos de meses anteriores (com uma linha dizendo quanto), e saldo atual + falta receber − falta pagar bate com o Saldo previsto.
+- **Chaveiro do sistema fora do ar:** a tela de problema ganhou **Tentar de novo** e uma mensagem própria ("O chaveiro do sistema não respondeu"; os dados estão intactos). Começar do zero ficou como opção secundária e, se usada com o chaveiro fora do ar, os dados novos continuam abrindo quando ele voltar.
+- **Restaurar backup com volta:** antes de substituir, o app guarda uma cópia cifrada dos dados atuais (`dados.fin.antes-de-restaurar-…`) e o aviso oferece **Desfazer** por 10 segundos.
+- **CSV mais fiel:** coluna nova "movimento" (normal, transferência, meta, pagamento de fatura, estorno) para a planilha não somar em dobro; estornos saem como número negativo, não como texto.
+- **Anotação:** vai para cada parcela de um lançamento parcelado, e não muda mais quando o salvamento é recusado.
+- **Avisos ao entrar na sessão no AppImage:** o início automático usa o caminho do próprio AppImage (e é regravado se ele mudar de lugar). Abrir a janela enquanto a verificação do login roda não a fecha mais.
+- **Textos:** "Resultado" no resumo de Lançamentos e no PDF (é receitas menos despesas; "Saldo" é o dinheiro nas contas); "Atrasada" em todas as telas; "Resumo de hoje" no Início (a data já está no título); valor interpretado no título do campo enquanto digita ("Valor da despesa (R$) · R$ 1.500,00").
+- **Lançamentos acompanha a virada do mês** com o app aberto, quando estava no mês corrente.
+- **Acessibilidade:** botões só com ícone têm nome para leitores de tela (vem da dica); o círculo de marcar como pago é anunciado como caixa de seleção, marcada ou não; o campo com erro fica marcado e recebe o foco.
+- **Segurança explicada em Ajustes:** sem chaveiro, quem copiar a pasta abre os dados; o PIN protege a tela, não os arquivos; o aviso de backup salvo lembra que o JSON não é cifrado.
+- **Mais leve:** cada salvamento refaz só a página visível; as outras são refeitas quando abertas.
+- **Ficha nas lojas:** metainfo com página, capturas, cores e o comando, validado no CI (`appstreamcli`, `desktop-file-validate`); as imagens do README passam a ser atualizadas pelo workflow de capturas depois de cada merge.
+
+### Correção
+
+- **Corrigido: o app fechava ao escolher a situação de uma receita ou despesa** ("Já recebida", "A receber", "Já paga" ou "A pagar") no formulário de lançamento. O campo recriava a própria lista de opções no meio do clique; agora ela só é recriada quando muda de receita para despesa (ou o contrário).
+
 ### Telas que cabem na janela e barra lateral recolhível
 
 - **Corrigido: em telas de 1366 px a página passava da janela** e cortava os cartões da direita (no Início, em Ajustes e nas outras abas). O GTK dava a todas as páginas a largura da mais larga, e o Resumo pedia uns 1540 px (as categorias com rosca, legenda e barras lado a lado). Agora cada página mede só a si mesma, as categorias do Resumo só ficam lado a lado em janelas bem largas e os botões de Contas e cartões quebram de linha. As capturas automáticas do GitHub medem a largura de cada página numa tela de 1366 px e falham se alguma passar.

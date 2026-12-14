@@ -32,6 +32,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential meson ninja-build pkg-config \
             libgtk-4-dev libadwaita-1-dev libjson-glib-dev libsodium-dev libssl-dev libsecret-1-dev libpoppler-glib-dev dpkg-dev curl
 
+      - name: Validar a ficha do app (metainfo e .desktop)
+        run: |
+          sudo apt-get install -y --no-install-recommends appstream desktop-file-utils
+          appstreamcli validate --no-net --pedantic data/com.finanplus.FinanPlus.metainfo.xml || appstreamcli validate --no-net data/com.finanplus.FinanPlus.metainfo.xml
+          desktop-file-validate data/com.finanplus.FinanPlus.desktop
+
       - name: Versão e decisão de publicar
         id: ver
         env:

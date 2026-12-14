@@ -585,11 +585,34 @@ static void test_csv(void) {
     g_ptr_array_add(s->cards, card_new("c", "Nu", 1, 1, 2));
     g_ptr_array_add(s->txs, tx_new("a", KIND_EXPENSE, 1050, D("2026-10-01"), "=HYPERLINK(\"x\")", "Ca;sa \"1\"", TRUE, "main", "c"));
     g_autofree char *csv = csv_build(s);
-    g_assert_true(g_str_has_prefix(csv, "\xEF\xBB\xBF" "data;tipo;categoria;descricao;valor;situacao;conta;cartao"));
+    g_assert_true(g_str_has_prefix(csv, "\xEF\xBB\xBF" "data;tipo;categoria;descricao;valor;situacao;conta;cartao;movimento"));
     g_assert_true(contains(csv, "\"'=HYPERLINK(\"\"x\"\")\""));
     g_assert_true(contains(csv, "\"Ca;sa \"\"1\"\"\""));
     g_assert_true(contains(csv, "\"10,50\""));
-    g_assert_true(g_str_has_suffix(csv, "\"Nu\""));
+    g_assert_true(g_str_has_suffix(csv, "\"Nu\";\"normal\""));
+}
+
+/* auditoria de 14/12/2026 (B3, B4): o CSV diz o que é cada movimento e o estorno continua numérico */
+static void test_csv_movements(void) {
+    g_autoptr(AppState) s = app_state_new();
+    g_ptr_array_add(s->cards, card_new("c", "Nu", 100000, 1, 2));
+    g_ptr_array_add(s->txs, tx_new("e", KIND_EXPENSE, -1234, D("2026-10-01"), "Estorno", "Outros", TRUE, "main", "c"));
+    Tx *pay = tx_new("p", KIND_EXPENSE, 5000, D("2026-10-02"), "Fatura", "Outros", TRUE, "main", "");
+    tx_set_str(&pay->card_payment, "c");
+    g_ptr_array_add(s->txs, pay);
+    Tx *tr = tx_new("t", KIND_EXPENSE, 700, D("2026-10-03"), "Para poupança", "Outros", TRUE, "main", "");
+    tx_set_str(&tr->transfer_id, "tr1");
+    g_ptr_array_add(s->txs, tr);
+    Tx *g = tx_new("g", KIND_EXPENSE, 300, D("2026-10-04"), "Viagem", "Outros", TRUE, "main", "");
+    tx_set_str(&g->goal_id, "meta1");
+    g_ptr_array_add(s->txs, g);
+    g_autofree char *csv = csv_build(s);
+    g_assert_true(contains(csv, "\"-12,34\""));
+    g_assert_false(contains(csv, "'-12,34"));
+    g_assert_true(contains(csv, "\"estorno\""));
+    g_assert_true(contains(csv, "\"pagamento de fatura\""));
+    g_assert_true(contains(csv, "\"transferencia\""));
+    g_assert_true(contains(csv, "\"meta\""));
 }
 
 /* ================================================================== operações */
@@ -597,6 +620,50 @@ static void test_csv(void) {
 static TxDraft draft(const char *value, int reps, RepsMode mode, const char *card, gboolean rec, const char *date, const char *desc) {
     TxDraft d = {KIND_EXPENSE, desc, value, "Alimentação", D(date), TRUE, "main", card, reps, mode, rec};
     return d;
+}
+
+/* auditoria de 14/12/2026 (B2): já pago editado para data futura entra hoje, com a data escolhida como prevista,
+ * e o saldo atual continua igual ao saldo do dia */
+static void test_edit_paid_future(void) {
+    g_autoptr(AppState) s = app_state_new();
+    Day today = D("2026-12-14");
+    OpErr e = {0};
+    TxDraft d = draft("1000,00", 1, REPS_TOTAL, "", FALSE, "2026-12-14", "Salário");
+    d.kind = KIND_INCOME;
+    g_assert_true(ops_save_tx(s, NULL, &d, today, &e));
+    Tx *t = s->txs->pdata[s->txs->len - 1];
+    d.date = D("2027-01-10");
+    g_assert_true(ops_save_tx(s, t->id, &d, today, &e));
+    g_assert_true(t->paid);
+    g_assert_cmpint(t->date, ==, today);
+    g_assert_cmpint(t->scheduled_date, ==, D("2027-01-10"));
+    g_assert_cmpint(current_balance(s), ==, balance_on(s, today));
+}
+
+/* auditoria de 14/12/2026 (B5, B6): anotação em cada parcela; salvamento recusado não muda a anotação */
+static void test_note_parcels_and_refused_edit(void) {
+    g_autoptr(AppState) s = app_state_new();
+    Day today = D("2026-12-14");
+    OpErr e = {0};
+    TxDraft d = draft("300,00", 3, REPS_TOTAL, "", FALSE, "2026-12-14", "TV");
+    d.note = "garantia até 2028";
+    g_assert_true(ops_save_tx(s, NULL, &d, today, &e));
+    for (guint i = 0; i < s->txs->len; i++) g_assert_cmpstr(((Tx *)s->txs->pdata[i])->note, ==, "garantia até 2028");
+
+    g_autoptr(AppState) b = app_state_new();
+    for (int i = 0; i < 9; i++) {
+        g_autofree char *id = g_strdup_printf("big%d", i);
+        g_ptr_array_add(b->txs, tx_new(id, KIND_INCOME, MONEY_MAX_ABS, today, "x", "Outros", TRUE, "main", ""));
+    }
+    TxDraft n = draft("10,00", 1, REPS_TOTAL, "", FALSE, "2026-12-14", "Pão");
+    n.note = "antes";
+    g_assert_true(ops_save_tx(b, NULL, &n, today, &e));
+    Tx *t = b->txs->pdata[b->txs->len - 1];
+    n.value = "9999999999999";
+    n.note = "depois";
+    g_assert_false(ops_save_tx(b, t->id, &n, today, &e));
+    g_assert_cmpstr(t->note, ==, "antes");
+    g_assert_cmpint(t->value, ==, 1000);
 }
 /* "hoje" depois de todas as datas dos testes antigos: o comportamento deles não muda */
 #define T_PAST D("2027-06-01")
@@ -1637,6 +1704,9 @@ int main(int argc, char **argv) {
     g_test_add_func("/finance/goal-plan", test_goal_plan);
     g_test_add_func("/finance/reminders", test_reminders);
     g_test_add_func("/finance/csv", test_csv);
+    g_test_add_func("/finance/csv-movements", test_csv_movements);
+    g_test_add_func("/ops/edit-paid-future", test_edit_paid_future);
+    g_test_add_func("/ops/note-parcels-refused-edit", test_note_parcels_and_refused_edit);
     /* operações (7) */
     g_test_add_func("/ops/validation", test_ops_validation);
     g_test_add_func("/ops/installments", test_ops_installments);
