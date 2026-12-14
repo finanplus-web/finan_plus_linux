@@ -59,6 +59,27 @@ Pending period_month_pending(const AppState *s, Ym ym, Day today) {
     return p;
 }
 
+Pending period_overdue_before(const AppState *s, Ym ym, Day today) {
+    Pending p = {0, 0};
+    Day first = ym_first(ym);
+    for (guint i = 0; i < s->txs->len; i++) {
+        const Tx *t = s->txs->pdata[i];
+        if (t->paid || tx_is_card(t) || t->date >= first) continue;
+        if (t->kind == KIND_INCOME) p.to_receive += t->value;
+        else p.to_pay += t->value;
+    }
+    for (guint i = 0; i < s->cards->len; i++) {
+        CardStatus st;
+        card_status(s, s->cards->pdata[i], today, &st);
+        for (guint j = 0; j < st.invoices->len; j++) {
+            const Invoice *v = &g_array_index(st.invoices, Invoice, j);
+            if (invoice_open(v) > 0 && v->due < first) p.to_pay += invoice_open(v);
+        }
+        card_status_clear(&st);
+    }
+    return p;
+}
+
 Pending period_pending(GPtrArray *txs) {
     Pending p = {0, 0};
     for (guint i = 0; i < txs->len; i++) {

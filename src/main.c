@@ -26,6 +26,7 @@ static int on_command_line(GApplication *app, GApplicationCommandLine *cl, gpoin
 
 static void on_activate(GApplication *app, gpointer u) {
     (void)u;
+    notify_headless_keep_running();
     app_activate(GTK_APPLICATION(app));
 }
 

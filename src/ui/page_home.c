@@ -71,7 +71,7 @@ static GtkWidget *pending_box(const char *icon, const char *label, Cents pending
         g_autofree char *t = app_hidden() ? g_strdup("Progresso oculto") : g_strdup_printf("%s%% %s", pct, word);
         w_add(b, w_label(t, "fin-muted caption"));
     } else {
-        w_add(b, w_label(!progress && pending > 0 ? "Contas e faturas em aberto neste mês" : !progress ? "Tudo pago neste mês" : "Nada registrado neste mês",
+        w_add(b, w_label(!progress && pending > 0 ? "Contas e faturas em aberto até o fim do mês" : !progress ? "Tudo pago neste mês" : "Nada registrado neste mês",
                          "fin-muted caption"));
     }
     return b;
@@ -82,12 +82,16 @@ static GtkWidget *hero(void) {
     Ym ym = day_ym(APP->today);
     Flow f = month_flow(s, ym);
     Pending pend = period_month_pending(s, ym, APP->today);
+    /* atrasos de meses anteriores entram no previsto; somados aqui, os quadros fecham com ele */
+    Pending late = period_overdue_before(s, ym, APP->today);
+    pend.to_receive += late.to_receive;
+    pend.to_pay += late.to_pay;
     Cents bal = current_balance(s), fut = future_balance(s, ym_last(ym), APP->today);
     GtkWidget *c = w_card("fin-hero");
 
     GtkWidget *top = w_hbox(8);
-    g_autofree char *date = cal_day_title(APP->today, APP->today); /* "Quinta, 8 de outubro" — muda sozinha com o dia */
-    GtkWidget *dl = w_label(date, "heading");
+    /* a data já está no título da janela: o cartão diz só do que se trata */
+    GtkWidget *dl = w_label("Resumo de hoje", "heading");
     gtk_widget_set_hexpand(dl, TRUE);
     w_add(top, dl);
     GtkWidget *priv = w_hbox(4); /* selo "Privado" com o ícone de escudo (Phosphor) */
@@ -125,6 +129,14 @@ static GtkWidget *hero(void) {
     gtk_flow_box_append(GTK_FLOW_BOX(r2), pending_box("arrow-upward", "Falta receber", pend.to_receive, f.income, "recebido", "fin-green", TRUE));
     gtk_flow_box_append(GTK_FLOW_BOX(r2), pending_box("arrow-downward", "Falta pagar", pend.to_pay, f.expense, "pago", "fin-red", FALSE));
     w_add(c, r2);
+    if (!app_hidden() && (late.to_pay > 0 || late.to_receive > 0)) {
+        g_autofree char *lp = money_fmt(late.to_pay), *lr = money_fmt(late.to_receive);
+        g_autofree char *lt = late.to_pay > 0 && late.to_receive > 0
+            ? g_strdup_printf("Inclui atrasos de meses anteriores: %s a receber e %s a pagar.", lr, lp)
+            : late.to_pay > 0 ? g_strdup_printf("Inclui %s em atraso de meses anteriores.", lp)
+                              : g_strdup_printf("Inclui %s a receber de meses anteriores.", lr);
+        w_add(c, w_label_wrap(lt, "fin-muted caption"));
+    }
 
     /* a barra de uso das receitas só aparece quando já entrou alguma receita */
     if (f.income > 0) {

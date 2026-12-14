@@ -455,6 +455,25 @@ static void test_proj_month_arrives(void) {
     g_assert_cmpint(cal_get(m, D("2026-11-15"))->income, ==, 121362);
 }
 
+/* auditoria de 14/12/2026 (U2): no Início, saldo atual + falta receber − falta pagar (com os atrasos de meses
+ * anteriores) fecha com o saldo previsto do mês, inclusive com fatura atrasada */
+static void test_home_boxes_close_with_forecast(void) {
+    g_autoptr(AppState) s = st(IN("salario-pago", 300000, "2026-09-05"),
+                               tx("internet-setembro", KIND_EXPENSE, 24000, "2026-09-20", FALSE, NULL, NULL),
+                               tx("aluguel", KIND_EXPENSE, 150000, "2026-10-10", FALSE, NULL, NULL),
+                               tx("salario", KIND_INCOME, 520000, "2026-10-05", FALSE, NULL, NULL),
+                               tx("bonus-agosto", KIND_INCOME, 10000, "2026-08-30", FALSE, NULL, NULL),
+                               tx("compra", KIND_EXPENSE, 35000, "2026-08-10", TRUE, "c", NULL), NULL);
+    add_card(s, "c", "Cartão", 500000, 1, 10); /* fatura de agosto vence em 10/09: atrasada em outubro */
+    Day today = D("2026-10-17");
+    Ym ym = day_ym(today);
+    Pending m = period_month_pending(s, ym, today), o = period_overdue_before(s, ym, today);
+    g_assert_cmpint(o.to_pay, ==, 24000 + 35000);
+    g_assert_cmpint(o.to_receive, ==, 10000);
+    Cents bal = current_balance(s), fut = future_balance(s, ym_last(ym), today);
+    g_assert_cmpint(bal + (m.to_receive + o.to_receive) - (m.to_pay + o.to_pay), ==, fut);
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/period/labels", test_period_labels);
@@ -478,5 +497,6 @@ int main(int argc, char **argv) {
     g_test_add_func("/projection/rules", test_proj_rules);
     g_test_add_func("/projection/calendar-pending-forecast", test_proj_calendar_pending_forecast);
     g_test_add_func("/projection/month-arrives", test_proj_month_arrives);
+    g_test_add_func("/home/boxes-close-with-forecast", test_home_boxes_close_with_forecast);
     return g_test_run();
 }

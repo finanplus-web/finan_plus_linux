@@ -38,6 +38,9 @@ static void tx_dates(const Tx *old, Day requested, gboolean paid, gboolean card,
     if (!paid) { *date = old && old->paid && old->scheduled_date != DAY_NONE ? old->scheduled_date : requested; return; }
     if (old) {
         if (!old->paid) { *date = today; *sched = old->date != today ? old->date : DAY_NONE; return; }
+        /* já pago e editado para uma data futura: entra hoje e guarda a data escolhida como prevista, como no
+         * lançamento novo. Pago com data futura deixava o saldo atual diferente do saldo do dia (gráfico, relatórios). */
+        if (requested > today) { *date = today; *sched = requested; return; }
         *date = requested; *sched = old->scheduled_date; return;
     }
     if (requested > today) { *date = today; *sched = requested; return; }
@@ -105,8 +108,9 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
         /* transferência e reserva para meta têm editor próprio (o par e a meta precisam mudar juntos) */
         if (tx_is_transfer(t) || tx_is_goal(t))
             return fail(err, REVISE, "Transferências e reservas para metas são editadas no próprio editor delas.");
-        if (note) tx_set_str(&t->note, note);
+        /* valida antes de mudar qualquer campo: salvamento recusado não pode deixar o lançamento alterado */
         if (!money_room(s, ABS(t->value), ABS(value), err)) return FALSE;
+        if (note) tx_set_str(&t->note, note);
         g_autofree char *acc = g_strdup(account_id), *cat = g_strdup(category), *cid = g_strdup(card_id);
         tx_set_str(&t->desc, desc);
         t->value = value;
@@ -155,6 +159,8 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
             Tx *t = tx_new(id, d->kind, values[i], i == 0 ? entry_date : day_plus_months_clamped(d->date, i), pdesc, cat,
                            ipaid, acc, card_id);
             if (i == 0 && ipaid) t->scheduled_date = sched;
+            /* a anotação vale para a compra toda: vai em cada parcela */
+            if (note) tx_set_str(&t->note, note);
             tx_set_str(&t->group_id, group);
             t->parcel_n = i + 1;
             t->parcel_total = n;

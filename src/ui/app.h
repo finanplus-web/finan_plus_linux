@@ -66,6 +66,8 @@ typedef struct {
     /* telas (preenchidas por window.c) */
     GtkWidget *page_root[PAGE_COUNT];
     void (*page_refresh[PAGE_COUNT])(void);
+    /* página com dados velhos: é reconstruída quando for aberta (app_refresh só refaz a página visível) */
+    gboolean page_stale[PAGE_COUNT];
     AdwToastOverlay *toasts;
 } App;
 

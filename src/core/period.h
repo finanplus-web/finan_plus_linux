@@ -33,6 +33,11 @@ void period_shift(Day from, Day to, int delta, Day today, Day *out_from, Day *ou
  * que vencem no mês (compras no cartão são pagas pela fatura, não contam de novo). */
 Pending period_month_pending(const AppState *s, Ym ym, Day today);
 
+/* Atrasos de meses anteriores a [ym]: receitas e contas pendentes fora do cartão com data antes do mês, mais
+ * faturas em aberto que venceram antes dele. O saldo previsto do mês já conta com eles; o Início os soma ao
+ * "Falta receber/pagar" para os quadros fecharem com o previsto (auditoria de 14/12/2026, U2). */
+Pending period_overdue_before(const AppState *s, Ym ym, Day today);
+
 /* Pendências de uma lista já filtrada (Tx*), fora do cartão e sem pagamentos de fatura. */
 Pending period_pending(GPtrArray *txs);
 

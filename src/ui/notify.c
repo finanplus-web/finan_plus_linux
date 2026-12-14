@@ -89,14 +89,22 @@ void notify_check(gboolean force) {
     prefs_save(APP->prefs, NULL);
 }
 
+static guint quit_id;
+
 static gboolean quit_later(gpointer app) {
+    quit_id = 0;
     g_application_quit(app);
     return G_SOURCE_REMOVE;
 }
 
+/* a pessoa abriu a janela enquanto a verificação do login rodava neste processo: não encerra mais */
+void notify_headless_keep_running(void) {
+    if (quit_id) { g_source_remove(quit_id); quit_id = 0; }
+}
+
 int notify_headless(GApplication *app) {
     /* dá um instante para o serviço de notificações responder e então encerra */
-    g_timeout_add(1500, quit_later, app);
+    quit_id = g_timeout_add(1500, quit_later, app);
     Prefs *pr = prefs_load(NULL);
     if (!pr->notifications) { prefs_free(pr); return 0; }
     g_autoptr(GError) e = NULL;
@@ -127,6 +135,22 @@ int notify_headless(GApplication *app) {
     return 0;
 }
 
+/* comando do início na sessão: no AppImage, o caminho do próprio arquivo ($APPIMAGE), porque "finan-plus" não
+ * está no PATH; nos demais, o nome do programa. Entre aspas, como pede a especificação dos arquivos .desktop. */
+static char *autostart_exec(void) {
+    const char *appimage = g_getenv("APPIMAGE");
+    if (!appimage || !*appimage || !g_file_test(appimage, G_FILE_TEST_IS_REGULAR)) return g_strdup("finan-plus");
+    GString *q = g_string_new("\"");
+    for (const char *c = appimage; *c; c++) {
+        /* no .desktop, a barra invertida passa por dois escapes: uma barra literal vira quatro */
+        if (*c == '\\') { g_string_append(q, "\\\\\\\\"); continue; }
+        if (*c == '"' || *c == '`' || *c == '$') g_string_append(q, "\\\\");
+        g_string_append_c(q, *c);
+    }
+    g_string_append_c(q, '"');
+    return g_string_free(q, FALSE);
+}
+
 static char *autostart_path(void) { return g_build_filename(g_get_user_config_dir(), "autostart", AUTOSTART_NAME, NULL); }
 
 gboolean notify_autostart_enabled(void) {
@@ -145,15 +169,27 @@ gboolean notify_autostart_set(gboolean on, GError **error) {
     }
     g_autofree char *dir = g_path_get_dirname(p);
     g_mkdir_with_parents(dir, 0700);
-    const char *content =
+    g_autofree char *exec = autostart_exec();
+    g_autofree char *content = g_strdup_printf(
         "[Desktop Entry]\n"
         "Type=Application\n"
         "Name=Finan+ (avisos de vencimento)\n"
         "Comment=Verifica contas a pagar, valores a receber e faturas ao entrar na sessão\n"
-        "Exec=finan-plus --avisos\n"
+        "Exec=%s --avisos\n"
         "Icon=" APP_ID "\n"
         "NoDisplay=true\n"
         "X-GNOME-Autostart-enabled=true\n"
-        "X-GNOME-Autostart-Delay=60\n";
+        "X-GNOME-Autostart-Delay=60\n", exec);
     return g_file_set_contents(p, content, -1, error);
+}
+
+/* início na sessão ligado: regrava o arquivo se o programa mudou de lugar (AppImage movido, troca de AppImage por .deb) */
+void notify_autostart_refresh(void) {
+    if (!notify_autostart_enabled()) return;
+    g_autofree char *p = autostart_path();
+    g_autofree char *cur = NULL;
+    g_autofree char *exec = autostart_exec();
+    g_autofree char *want = g_strdup_printf("Exec=%s --avisos\n", exec);
+    if (g_file_get_contents(p, &cur, NULL, NULL) && strstr(cur, want)) return;
+    notify_autostart_set(TRUE, NULL);
 }

@@ -24,6 +24,10 @@ struct Store {
     char *data_path;
     char *key_path;
     guint8 *key; /* sodium_malloc: memória protegida, zerada ao liberar */
+    /* chave do arquivo "chave" quando o chaveiro também tem uma: acontece se o chaveiro estava fora do ar e a
+     * pessoa começou do zero (os dados novos usam a chave do arquivo). store_load tenta as duas. */
+    guint8 *alt_key;
+    gboolean have_alt;
     KeySource source;
     gboolean have_key;
     /* o arquivo existente foi aberto com sucesso nesta sessão (ou não havia arquivo): só então pode ser regravado */
@@ -94,41 +98,79 @@ static gboolean write_atomic(const char *path, const guint8 *data, gsize len, GE
     return TRUE;
 }
 
+/* Lê a chave do chaveiro. [unavailable] = o chaveiro não respondeu (diferente de "não há chave guardada").
+ * FINAN_PLUS_FAKE_KEYRING (só testes): "indisponivel" simula o chaveiro fora do ar; outro valor é a chave em base64. */
+static char *keyring_get(Store *st, gboolean *unavailable) {
+    *unavailable = FALSE;
+    const char *fake = g_getenv("FINAN_PLUS_FAKE_KEYRING");
+    if (fake) {
+        if (g_str_equal(fake, "indisponivel")) { *unavailable = TRUE; return NULL; }
+        return *fake ? g_strdup(fake) : NULL;
+    }
+    if (!use_keyring()) return NULL;
+    g_autoptr(GError) kerr = NULL;
+    char *b64 = secret_password_lookup_sync(key_schema(), NULL, &kerr, "app", "finan-plus", "pasta", st->dir, NULL);
+    if (kerr) *unavailable = TRUE;
+    if (!b64) return NULL;
+    char *copy = g_strdup(b64);
+    secret_password_wipe(b64);
+    return copy;
+}
+
+static gboolean keyring_put(Store *st, const char *b64) {
+    if (g_getenv("FINAN_PLUS_FAKE_KEYRING") || !use_keyring()) return FALSE; /* testes: a chave nova vai para o arquivo */
+    return secret_password_store_sync(key_schema(), SECRET_COLLECTION_DEFAULT, "Finan+ — chave dos dados", b64, NULL,
+                                      NULL, "app", "finan-plus", "pasta", st->dir, NULL);
+}
+
+static void wipe_str(char *s) {
+    if (!s) return;
+    sodium_memzero(s, strlen(s));
+    g_free(s);
+}
+
 static gboolean load_or_create_key(Store *st, GError **error) {
     st->have_key = FALSE;
-    g_autoptr(GError) kerr = NULL;
+    st->have_alt = FALSE;
     /* 1. chaveiro do sistema (uma chave por pasta de dados) */
-    g_autofree char *b64 = use_keyring() ? secret_password_lookup_sync(key_schema(), NULL, &kerr, "app", "finan-plus", "pasta", st->dir, NULL) : NULL;
-    if (b64 && decode_key(b64, st->key)) {
-        secret_password_wipe(g_steal_pointer(&b64));
-        st->source = KEY_SOURCE_KEYRING;
-        st->have_key = TRUE;
-        return TRUE;
-    }
-    if (b64) secret_password_wipe(g_steal_pointer(&b64));
-    /* 2. arquivo de chave (quando não há chaveiro) */
+    gboolean unavailable = FALSE;
+    char *b64 = keyring_get(st, &unavailable);
+    gboolean from_ring = b64 && decode_key(b64, st->key);
+    wipe_str(b64);
+    /* 2. arquivo de chave (quando não há chaveiro, ou guardado ao lado se o chaveiro também tem uma) */
     g_autofree char *fb64 = NULL;
     gsize flen = 0;
     if (g_file_get_contents(st->key_path, &fb64, &flen, NULL)) {
         g_strstrip(fb64);
-        gboolean ok = decode_key(fb64, st->key);
+        gboolean ok = decode_key(fb64, from_ring ? st->alt_key : st->key);
         sodium_memzero(fb64, flen);
-        if (ok) { st->source = KEY_SOURCE_FILE; st->have_key = TRUE; return TRUE; }
-        g_set_error(error, STORE_ERROR, STORE_ERROR_UNREADABLE, "O arquivo de chave %s está danificado.", st->key_path);
-        return FALSE;
+        if (from_ring) st->have_alt = ok && st->alt_key;
+        else if (ok) { st->source = KEY_SOURCE_FILE; st->have_key = TRUE; return TRUE; }
+        else {
+            g_set_error(error, STORE_ERROR, STORE_ERROR_UNREADABLE, "O arquivo de chave %s está danificado.", st->key_path);
+            return FALSE;
+        }
+    }
+    if (from_ring) {
+        st->source = KEY_SOURCE_KEYRING;
+        st->have_key = TRUE;
+        return TRUE;
     }
     /* 3. primeira vez: chave nova. Só cria se ainda não houver dados (senão os dados ficariam ilegíveis). */
     if (g_file_test(st->data_path, G_FILE_TEST_EXISTS)) {
-        g_set_error(error, STORE_ERROR, STORE_ERROR_UNREADABLE,
-                    "Há dados salvos, mas a chave não foi encontrada no chaveiro do sistema%s.",
-                    kerr ? " (chaveiro indisponível)" : "");
+        if (unavailable)
+            g_set_error(error, STORE_ERROR, STORE_ERROR_KEYRING_UNAVAILABLE,
+                        "O chaveiro do sistema, onde fica a chave dos seus dados, não respondeu. Ele pode estar bloqueado "
+                        "ou ainda iniciando.");
+        else
+            g_set_error(error, STORE_ERROR, STORE_ERROR_UNREADABLE,
+                        "Há dados salvos, mas a chave não foi encontrada no chaveiro do sistema.");
         return FALSE;
     }
     randombytes_buf(st->key, KEY_LEN);
     g_autofree char *nb64 = g_base64_encode(st->key, KEY_LEN);
-    g_autoptr(GError) serr = NULL;
-    if (use_keyring() && secret_password_store_sync(key_schema(), SECRET_COLLECTION_DEFAULT, "Finan+ — chave dos dados", nb64, NULL,
-                                                    &serr, "app", "finan-plus", "pasta", st->dir, NULL)) {
+    /* chaveiro fora do ar: não grava lá (a chave antiga, se houver, continua no chaveiro e abre os dados guardados) */
+    if (!unavailable && keyring_put(st, nb64)) {
         st->source = KEY_SOURCE_KEYRING;
     } else {
         if (!write_atomic(st->key_path, (const guint8 *)nb64, strlen(nb64), error)) { sodium_memzero(nb64, strlen(nb64)); return FALSE; }
@@ -152,15 +194,16 @@ Store *store_open(const char *dir, GError **error) {
     st->data_path = g_build_filename(st->dir, "dados.fin", NULL);
     st->key_path = g_build_filename(st->dir, "chave", NULL);
     st->key = sodium_malloc(KEY_LEN);
+    st->alt_key = sodium_malloc(KEY_LEN);
     if (g_mkdir_with_parents(st->dir, 0700) != 0) {
         g_set_error(error, STORE_ERROR, STORE_ERROR_IO, "Não foi possível criar a pasta %s: %s", st->dir, g_strerror(errno));
         store_free(st);
         return NULL;
     }
     g_chmod(st->dir, 0700);
-    if (!st->key || !load_or_create_key(st, error)) {
+    if (!st->key || !st->alt_key || !load_or_create_key(st, error)) {
         /* mantém o Store aberto sem chave? Não: quem chama mostra o problema e pode colocar o arquivo de lado. */
-        if (error && *error && (*error)->code == STORE_ERROR_UNREADABLE) {
+        if (error && *error && ((*error)->code == STORE_ERROR_UNREADABLE || (*error)->code == STORE_ERROR_KEYRING_UNAVAILABLE)) {
             /* devolve o Store mesmo assim para permitir store_quarantine(); a chave fica zerada */
             sodium_memzero(st->key, KEY_LEN);
             return st;
@@ -174,6 +217,7 @@ Store *store_open(const char *dir, GError **error) {
 void store_free(Store *st) {
     if (!st) return;
     if (st->key) sodium_free(st->key);
+    if (st->alt_key) sodium_free(st->alt_key);
     g_free(st->dir);
     g_free(st->data_path);
     g_free(st->key_path);
@@ -225,6 +269,18 @@ AppState *store_load(Store *st, Dropped *dropped, GError **error) {
     }
     gsize plen = 0;
     g_autofree char *plain = store_open_sealed(st, (const guint8 *)raw, len, &plen);
+    if (!plain && st->have_alt) {
+        /* os dados foram gravados com a chave do arquivo (chaveiro fora do ar quando a pessoa começou do zero) */
+        guint8 tmp[KEY_LEN];
+        memcpy(tmp, st->key, KEY_LEN);
+        memcpy(st->key, st->alt_key, KEY_LEN);
+        plain = store_open_sealed(st, (const guint8 *)raw, len, &plen);
+        if (plain) st->source = KEY_SOURCE_FILE;
+        else memcpy(st->key, tmp, KEY_LEN);
+        sodium_memzero(tmp, KEY_LEN);
+        st->have_alt = FALSE;
+        sodium_memzero(st->alt_key, KEY_LEN);
+    }
     if (!plain) {
         g_set_error(error, STORE_ERROR, STORE_ERROR_UNREADABLE,
                     "Os dados salvos não puderam ser abertos com a chave deste computador (chave diferente ou arquivo danificado).");
@@ -265,6 +321,22 @@ gboolean store_save(Store *st, const AppState *s, GError **error) {
         if (link(st->data_path, prev) != 0) { /* sem hard link: tudo bem, segue sem a cópia */ }
     }
     return write_atomic(st->data_path, data, len, error);
+}
+
+char *store_save_copy(Store *st, const AppState *s, const char *suffix, GError **error) {
+    if (!st->have_key) {
+        g_set_error(error, STORE_ERROR, STORE_ERROR_UNREADABLE, "Sem a chave dos dados: nada foi gravado.");
+        return NULL;
+    }
+    g_autofree char *json = backup_to_json(s, NULL);
+    gsize n = strlen(json);
+    g_autoptr(GBytes) sealed = store_seal(st, json, n);
+    sodium_memzero(json, n);
+    gsize len = 0;
+    const guint8 *data = g_bytes_get_data(sealed, &len);
+    char *path = g_strdup_printf("%s.%s", st->data_path, suffix);
+    if (!write_atomic(path, data, len, error)) { g_free(path); return NULL; }
+    return path;
 }
 
 char *store_quarantine(Store *st, GError **error) {

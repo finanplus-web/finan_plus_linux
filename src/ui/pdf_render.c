@@ -386,7 +386,7 @@ static void month_chart(Pen *p) {
 
 static void month_table(Pen *p) {
     const Report *r = p->r;
-    Col cols[4] = {{"Mês", 160}, {"Receitas", 120}, {"Despesas", 120}, {"Saldo", CW - 400}};
+    Col cols[4] = {{"Mês", 160}, {"Receitas", 120}, {"Despesas", 120}, {"Resultado", CW - 400}};
     table_header(p, cols, 4, 1);
     for (guint i = 0; i < r->months->len; i++) {
         MonthRow *m = &g_array_index(r->months, MonthRow, i);

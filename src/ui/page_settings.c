@@ -282,10 +282,14 @@ static GtkWidget *privacy(void) {
         store_data_path(APP->store),
         store_key_source(APP->store) == KEY_SOURCE_KEYRING
             ? "A chave fica no chaveiro do sistema (GNOME Keyring/KWallet)."
-            : "Não há chaveiro do sistema disponível: a chave fica em um arquivo legível só pelo seu usuário, na mesma pasta.");
+            : "Não há chaveiro do sistema disponível: a chave fica em um arquivo legível só pelo seu usuário, na mesma pasta. "
+              "Assim, quem copiar a pasta inteira consegue abrir os dados; com um chaveiro (GNOME Keyring ou KWallet) ativo, "
+              "a chave fica fora da pasta.");
     GtkWidget *n = note(where);
     gtk_label_set_selectable(GTK_LABEL(n), TRUE);
     w_add(content, n);
+    w_add(content, note("O PIN protege a tela do Finan+ contra quem usa o computador aberto. Ele não cifra os arquivos: a proteção "
+                        "dos arquivos vem da chave acima."));
     w_add(content, note("No Linux não há como impedir capturas de tela por aplicativo; use “Ocultar valores” ao compartilhar a tela."));
     return card;
 }
@@ -336,7 +340,7 @@ static GtkWidget *notify_custom(gboolean on) {
     w_add(box, w_eyebrow("O que avisar"));
     GtkWidget *what = boxed();
     switch_row(what, "Contas a pagar", "As que vencem dentro da antecedência escolhida", o->bills, set_n_bills);
-    switch_row(what, "Contas atrasadas", "Vencidas e ainda não pagas", o->overdue, set_n_overdue);
+    switch_row(what, "Contas atrasadas", "Já passaram do vencimento e ainda não foram pagas", o->overdue, set_n_overdue);
     switch_row(what, "Valores a receber", "Os do dia e os atrasados", o->income, set_n_income);
     switch_row(what, "Faturas de cartão", "Faturas fechadas a pagar", o->invoices, set_n_invoices);
     w_add(box, what);

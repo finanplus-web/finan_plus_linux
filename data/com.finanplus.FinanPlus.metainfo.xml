@@ -21,6 +21,32 @@
     </ul>
   </description>
   <launchable type="desktop-id">com.finanplus.FinanPlus.desktop</launchable>
+  <url type="homepage">https://github.com/finanplus-web/finan_plus_linux</url>
+  <url type="bugtracker">https://github.com/finanplus-web/finan_plus_linux/issues</url>
+  <url type="vcs-browser">https://github.com/finanplus-web/finan_plus_linux</url>
+  <provides><binary>finan-plus</binary></provides>
+  <branding>
+    <color type="primary" scheme_preference="light">#dfe8ff</color>
+    <color type="primary" scheme_preference="dark">#3a5fc8</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Início: saldo atual e previsto, próximos vencimentos e gráficos</caption>
+      <image>https://raw.githubusercontent.com/finanplus-web/finan_plus_linux/main/docs/inicio.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Lançamentos com resumo do período e pendentes</caption>
+      <image>https://raw.githubusercontent.com/finanplus-web/finan_plus_linux/main/docs/lancamentos.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Calendário de lançamentos com o saldo de cada dia</caption>
+      <image>https://raw.githubusercontent.com/finanplus-web/finan_plus_linux/main/docs/calendario.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Resumo por categoria e por mês</caption>
+      <image>https://raw.githubusercontent.com/finanplus-web/finan_plus_linux/main/docs/relatorios.png</image>
+    </screenshot>
+  </screenshots>
   <content_rating type="oars-1.1"/>
   <requires><display_length compare="ge">360</display_length></requires>
   <supports><control>keyboard</control><control>pointing</control><control>touch</control></supports>
