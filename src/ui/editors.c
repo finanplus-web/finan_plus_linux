@@ -231,13 +231,26 @@ static gboolean tx_card_mode(TxEd *e) {
     return e->allow_card && e->kind == KIND_EXPENSE && APP->state->cards->len && !e->payment && row_combo_get(e->method) == 1;
 }
 
-/* situação: 0 = já paga/recebida, 1 = a pagar/receber (rótulos conforme o tipo) */
+/* situação: 0 = já paga/recebida, 1 = a pagar/receber (rótulos conforme o tipo).
+ * Só troca a lista de opções quando os rótulos mudam (receita <-> despesa). Esta função também roda
+ * dentro do "notify::selected" do próprio campo, enquanto a lista aberta ainda trata o clique: trocar
+ * o modelo nessa hora destrói o item clicado e fechava o app ao escolher "Já recebida", "A receber" etc. */
 static void tx_set_paid_items(TxEd *e, gboolean paid) {
-    g_autoptr(GPtrArray) n = g_ptr_array_new();
-    g_ptr_array_add(n, (gpointer)(e->kind == KIND_INCOME ? "Já recebida" : "Já paga"));
-    g_ptr_array_add(n, (gpointer)(e->kind == KIND_INCOME ? "A receber" : "A pagar"));
+    const char *done = e->kind == KIND_INCOME ? "Já recebida" : "Já paga";
+    const char *todo = e->kind == KIND_INCOME ? "A receber" : "A pagar";
+    GListModel *m = adw_combo_row_get_model(ADW_COMBO_ROW(e->paid));
+    gboolean same = m && GTK_IS_STRING_LIST(m) && g_list_model_get_n_items(m) == 2 &&
+                    g_strcmp0(gtk_string_list_get_string(GTK_STRING_LIST(m), 0), done) == 0 &&
+                    g_strcmp0(gtk_string_list_get_string(GTK_STRING_LIST(m), 1), todo) == 0;
     g_signal_handlers_block_matched(e->paid, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, e);
-    combo_set_items(e->paid, n, n->pdata[paid ? 0 : 1]);
+    if (!same) {
+        g_autoptr(GPtrArray) n = g_ptr_array_new();
+        g_ptr_array_add(n, (gpointer)done);
+        g_ptr_array_add(n, (gpointer)todo);
+        combo_set_items(e->paid, n, paid ? done : todo);
+    } else if (adw_combo_row_get_selected(ADW_COMBO_ROW(e->paid)) != (paid ? 0u : 1u)) {
+        adw_combo_row_set_selected(ADW_COMBO_ROW(e->paid), paid ? 0 : 1);
+    }
     g_signal_handlers_unblock_matched(e->paid, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, e);
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->paid), e->kind == KIND_INCOME ? "Situação da receita" : "Situação da despesa");
     adw_action_row_set_subtitle(ADW_ACTION_ROW(e->paid), paid ? "O valor será considerado no saldo realizado da conta."

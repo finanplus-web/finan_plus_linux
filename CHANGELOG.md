@@ -2,6 +2,10 @@
 
 ## Não lançado
 
+### Correção
+
+- **Corrigido: o app fechava ao escolher a situação de uma receita ou despesa** ("Já recebida", "A receber", "Já paga" ou "A pagar") no formulário de lançamento. O campo recriava a própria lista de opções no meio do clique; agora ela só é recriada quando muda de receita para despesa (ou o contrário).
+
 ### Telas que cabem na janela e barra lateral recolhível
 
 - **Corrigido: em telas de 1366 px a página passava da janela** e cortava os cartões da direita (no Início, em Ajustes e nas outras abas). O GTK dava a todas as páginas a largura da mais larga, e o Resumo pedia uns 1540 px (as categorias com rosca, legenda e barras lado a lado). Agora cada página mede só a si mesma, as categorias do Resumo só ficam lado a lado em janelas bem largas e os botões de Contas e cartões quebram de linha. As capturas automáticas do GitHub medem a largura de cada página numa tela de 1366 px e falham se alguma passar.
