@@ -47,6 +47,7 @@ typedef struct {
     gboolean sidebar_compact; /* barra lateral recolhida: só os ícones */
     /* Backup automático (BACKUP-AUTOMATICO.md): pasta ("" = desligado), cópias guardadas, última cópia e erro.
      * A senha fica cifrada com a chave dos dados (store.h), nunca aqui. */
+    gboolean cats_migrated; /* migração das categorias da 1.11 do Android já feita neste computador */
     char *auto_backup_dir;
     int auto_backup_keep;
     gint64 auto_backup_last;   /* g_get_real_time() da última cópia; 0 = nunca */

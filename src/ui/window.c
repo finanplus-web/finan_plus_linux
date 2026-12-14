@@ -13,6 +13,7 @@
 #include "pages.h"
 #include "core/features.h"
 #include "core/autobackup.h"
+#include "core/debts.h"
 #include "theme.h"
 #include "widgets.h"
 #include "core/backup.h"
@@ -761,6 +762,12 @@ void app_activate(GtkApplication *gapp) {
         prefs_save(APP->prefs, NULL);
     }
     if (!problem && generate_recurring(APP->state, APP->today) > 0) app_save(NULL);
+    /* uma vez por computador: cartão e limite especial saem das categorias e Empréstimo vira Dívidas (Android 1.11) */
+    if (!problem && !APP->prefs->cats_migrated) {
+        if (categories_migrate(APP->state)) app_save(NULL);
+        APP->prefs->cats_migrated = TRUE;
+        prefs_save(APP->prefs, NULL);
+    }
 
     install_actions(gapp);
     theme_apply(APP->state->theme);

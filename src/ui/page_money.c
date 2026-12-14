@@ -7,6 +7,7 @@
  * 1.4.0: no alto, o saldo das contas, as faturas em aberto e o que fica livre depois delas; em janelas
  * bem largas, contas, metas e limites lado a lado, e as categorias em quadradinhos coloridos.
  */
+#include "core/assist.h"
 #include "pages.h"
 #include "core/features.h"
 #include "core/debts.h"
@@ -108,8 +109,8 @@ static GtkWidget *wallet(void) {
     GtkWidget *c = card_box();
     /* cartões ocultos em Recursos do app: só as contas aparecem (as faturas em aberto continuam no "Falta pagar") */
     gboolean cards = feature_visible(s, FEATURE_CARDS);
-    g_autofree char *count = cards ? g_strdup_printf("%u conta(s) · %u cartão(ões)", s->accounts->len, s->cards->len)
-                                   : g_strdup_printf("%u conta(s)", s->accounts->len);
+    g_autofree char *na = br_plural((int)s->accounts->len, "conta", "contas"), *nc = br_plural((int)s->cards->len, "cartão", "cartões");
+    g_autofree char *count = cards ? g_strdup_printf("%s · %s", na, nc) : g_strdup(na);
     w_add(c, money_head_c("account-balance", "blue", cards ? "Contas e cartões" : "Contas", count, NULL));
     for (guint i = 0; i < s->accounts->len; i++) {
         Account *a = s->accounts->pdata[i];
@@ -466,7 +467,8 @@ static void delete_cat(gpointer p) {
     OpErr e;
     if (!ops_check_delete_category(APP->state, c->kind, c->name, &e)) { dlg_notice(e.title, e.msg); return; }
     int used = ops_category_use_count(APP->state, c->kind, c->name);
-    g_autofree char *msg = used > 0 ? g_strdup_printf("Excluir “%s” da lista? %d lançamento(s) antigo(s) continuará(ão) com essa categoria no histórico.", c->name, used)
+    g_autofree char *msg = used > 0 ? (used == 1 ? g_strdup_printf("Excluir “%s” da lista? 1 lançamento antigo continuará com essa categoria no histórico.", c->name)
+                                    : g_strdup_printf("Excluir “%s” da lista? %d lançamentos antigos continuarão com essa categoria no histórico.", c->name, used))
                                     : g_strdup_printf("Excluir a categoria “%s”?", c->name);
     dlg_confirm("Excluir categoria", msg, "Excluir", TRUE, do_delete_cat, cat_ref(c->kind, c->name), cat_ref_free);
 }

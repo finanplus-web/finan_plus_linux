@@ -150,7 +150,7 @@ static void test_money_format(void) {
     char b[32];
     g_assert_cmpstr(money_format(123456789, b), ==, "R$ 1.234.567,89");
     g_assert_cmpstr(money_format(0, b), ==, "R$ 0,00");
-    g_assert_cmpstr(money_format(-50, b), ==, "-R$ 0,50");
+    g_assert_cmpstr(money_format(-50, b), ==, "− R$ 0,50");
     g_assert_cmpstr(money_input(150050, b), ==, "1500,50");
 }
 
@@ -1591,6 +1591,24 @@ static void test_shared(void) {
     g_assert_cmpuint(s->shared->len, ==, 0);
 }
 
+/* ---- migração das categorias (Android 1.11) */
+static void test_categories_migrate(void) {
+    g_autoptr(AppState) s = app_state_new();
+    g_ptr_array_add(s->cats[KIND_EXPENSE], g_strdup("Cartão de Crédito"));
+    g_ptr_array_add(s->cats[KIND_EXPENSE], g_strdup("Empréstimo"));
+    g_ptr_array_add(s->txs, mk("e1", KIND_EXPENSE, 500, "2026-10-01", TRUE, NULL, NULL, NULL, "Empréstimo"));
+    g_ptr_array_add(s->txs, mk("c1", KIND_EXPENSE, 300, "2026-10-02", TRUE, NULL, NULL, NULL, "Cartão de Crédito"));
+    g_ptr_array_add(s->limits, limit_new("Empréstimo", 10000));
+    g_assert_true(categories_migrate(s));
+    g_assert_false(app_has_category(s, KIND_EXPENSE, "Cartão de Crédito"));
+    g_assert_false(app_has_category(s, KIND_EXPENSE, "Empréstimo"));
+    g_assert_true(app_has_category(s, KIND_EXPENSE, "Dívidas"));
+    g_assert_cmpstr(app_tx(s, "e1")->category, ==, "Dívidas");
+    g_assert_cmpstr(app_tx(s, "c1")->category, ==, "Cartão de Crédito"); /* o lançamento antigo guarda o nome */
+    g_assert_cmpstr(((Limit *)s->limits->pdata[s->limits->len - 1])->category, ==, "Dívidas");
+    g_assert_false(categories_migrate(s));
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     /* JSON e dinheiro (4) */
@@ -1684,5 +1702,6 @@ int main(int argc, char **argv) {
     g_test_add_func("/balance/accumulated", test_accumulated);
     g_test_add_func("/debts/list-summary", test_debts);
     g_test_add_func("/shared/rules-backup", test_shared);
+    g_test_add_func("/categories/migrate-111", test_categories_migrate);
     return g_test_run();
 }

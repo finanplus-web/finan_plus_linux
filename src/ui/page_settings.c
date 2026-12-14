@@ -5,6 +5,7 @@
  * seção escolhida aberta à direita, como nas configurações do GNOME. Janelas estreitas: cartões que
  * abrem e fecham com o botão + / −.
  */
+#include "core/assist.h"
 #include "pages.h"
 #include "core/features.h"
 #include "core/donation.h"
@@ -495,7 +496,8 @@ static GtkWidget *assistant(void) {
     switch_row(list, "Perguntas rápidas", "Ex.: “quanto gastei com mercado em agosto?”", pr->assist_ask, set_a_ask);
     w_add(content, list);
     if (pr->dismissed_tips->len) {
-        g_autofree char *l = g_strdup_printf("Restaurar %u dica(s) dispensada(s)", pr->dismissed_tips->len);
+        g_autofree char *l = pr->dismissed_tips->len == 1 ? g_strdup("Restaurar 1 dica dispensada")
+                                                         : g_strdup_printf("Restaurar %u dicas dispensadas", pr->dismissed_tips->len);
         GtkWidget *p = w_pill(l, restore_tips, NULL, NULL);
         gtk_widget_set_halign(p, GTK_ALIGN_START);
         w_add(content, p);
@@ -512,7 +514,8 @@ static GtkWidget *assistant(void) {
                    "corrigir a categoria de um lançamento corrige o aprendizado, e apagar o lançamento apaga o que ele ensinou."));
     for (int k = 1; k >= 0; k--) {
         Categorizer *c = categorizer_build(APP->state, (Kind)k, APP->dict);
-        g_autofree char *eb = g_strdup_printf("%s · %d lançamento(s) analisado(s)", k == KIND_EXPENSE ? "Despesas" : "Receitas", categorizer_training_size(c));
+        int nt = categorizer_training_size(c);
+        g_autofree char *eb = g_strdup_printf("%s · %d %s", k == KIND_EXPENSE ? "Despesas" : "Receitas", nt, nt == 1 ? "lançamento analisado" : "lançamentos analisados");
         w_add(lb, w_eyebrow(eb));
         g_autoptr(GPtrArray) words = categorizer_learned_words(c, 6);
         if (!words->len) w_add(lb, note("Ainda não há palavras repetidas o suficiente."));
@@ -548,7 +551,8 @@ static void new_rec(gpointer u) { (void)u; editor_recurring(NULL); }
 static GtkWidget *recurring(void) {
     const AppState *s = APP->state;
     GtkWidget *content;
-    g_autofree char *sum = s->recurring->len ? g_strdup_printf("%u recorrência(s) cadastrada(s)", s->recurring->len)
+    g_autofree char *sum = s->recurring->len == 1 ? g_strdup("1 recorrência cadastrada")
+                         : s->recurring->len ? g_strdup_printf("%u recorrências cadastradas", s->recurring->len)
                                              : g_strdup("Nenhuma recorrência cadastrada");
     GtkWidget *card = section_begin("recorrencias", "Recorrências", sum, &content);
     if (!feature_visible(s, FEATURE_RECURRING)) {

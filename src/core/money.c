@@ -23,7 +23,8 @@ char *money_format(Cents c, char *buf) {
         grouped[j++] = reais[i];
     }
     grouped[j] = '\0';
-    g_snprintf(buf, 32, "%sR$ %s,%02u", neg ? "-" : "", grouped, (unsigned)(a % 100));
+    /* sinal de menos tipográfico, com espaço (Android 1.11: "− R$ 0,50") */
+    g_snprintf(buf, 32, "%sR$ %s,%02u", neg ? "− " : "", grouped, (unsigned)(a % 100));
     return buf;
 }
 

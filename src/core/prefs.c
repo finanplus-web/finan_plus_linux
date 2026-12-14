@@ -90,6 +90,7 @@ Prefs *prefs_load(const char *dir) {
     p->window_height = get_int(k, "janela_altura", 820);
     p->window_maximized = get_bool(k, "janela_maximizada", FALSE);
     p->sidebar_compact = get_bool(k, "barra_lateral_recolhida", FALSE);
+    p->cats_migrated = get_bool(k, "categorias_migradas", FALSE);
     p->auto_backup_dir = g_key_file_get_string(k, GROUP, "backup_auto_pasta", NULL);
     if (!p->auto_backup_dir) p->auto_backup_dir = g_strdup("");
     p->auto_backup_keep = get_int(k, "backup_auto_copias", 14);
@@ -141,6 +142,7 @@ gboolean prefs_save(Prefs *p, GError **error) {
     g_key_file_set_integer(k, GROUP, "janela_altura", p->window_height);
     g_key_file_set_boolean(k, GROUP, "janela_maximizada", p->window_maximized);
     g_key_file_set_boolean(k, GROUP, "barra_lateral_recolhida", p->sidebar_compact);
+    g_key_file_set_boolean(k, GROUP, "categorias_migradas", p->cats_migrated);
     g_key_file_set_string(k, GROUP, "backup_auto_pasta", p->auto_backup_dir);
     g_key_file_set_integer(k, GROUP, "backup_auto_copias", p->auto_backup_keep);
     g_key_file_set_int64(k, GROUP, "backup_auto_ultima", p->auto_backup_last);

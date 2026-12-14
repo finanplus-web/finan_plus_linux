@@ -11,6 +11,7 @@
 #include "core/backup_crypto.h"
 #include "core/autobackup.h"
 #include "core/assist.h"
+#include "core/debts.h"
 #include <string.h>
 
 typedef char *(*Producer)(void);
@@ -81,6 +82,8 @@ static void apply_restore(gpointer p) {
     h->s = NULL; /* agora pertence ao app */
     app_state_free(APP->state);
     APP->state = s;
+    /* backup antigo: cartão e limite especial saem das categorias e Empréstimo vira Dívidas (como no Android) */
+    categories_migrate(APP->state);
     generate_recurring(APP->state, APP->today);
     theme_apply(APP->state->theme);
     app_commit();
@@ -133,7 +136,8 @@ static void review(const char *data, gsize len) {
         return;
     }
     int bad = dropped_total(dr);
-    g_autofree char *extra = bad > 0 ? g_strdup_printf("\n%d item(ns) inválido(s) será(ão) ignorado(s).", bad) : g_strdup("");
+    g_autofree char *extra = bad == 1 ? g_strdup("\n1 item inválido será ignorado.")
+                           : bad > 1 ? g_strdup_printf("\n%d itens inválidos serão ignorados.", bad) : g_strdup("");
     g_autofree char *msg = g_strdup_printf("Backup com %u lançamentos, %u contas, %u cartões e %u metas.%s\n"
                                            "Substituir os dados atuais? O PIN deste computador é mantido.",
                                            s->txs->len, s->accounts->len, s->cards->len, s->goals->len, extra);

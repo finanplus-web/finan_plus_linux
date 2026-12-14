@@ -23,5 +23,13 @@ gboolean debt_is_category(const char *category);
 GPtrArray *debts_list(const AppState *s);
 void debt_free(Debt *d);
 #define debt_done(d) ((d)->pending_count == 0)
+/* "Cartão de Crédito", "Cartão", "Limite Especial" e "Cheque especial" eram categorias; hoje cartão é forma de
+ * pagamento e limite especial é da conta (Android 1.11) */
+gboolean category_is_payment_like(const char *c);
+/* Migração das categorias da 1.11 do Android (uma vez por computador, ao abrir, e ao restaurar um backup antigo):
+ * as formas de pagamento antigas saem da lista de despesas (os lançamentos guardam o nome) e "Empréstimo" (e
+ * parecidos) vira "Dívidas", com lançamentos, recorrências e limites. TRUE se mudou algo. */
+gboolean categories_migrate(AppState *s);
+
 /* "1 dívida · parcela de R$ 121,40 em 13/11"; NULL sem dívidas abertas. [money] formata (respeita "Ocultar valores"). g_free */
 char *debts_summary(const AppState *s, char *(*money)(Cents));

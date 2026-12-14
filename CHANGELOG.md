@@ -11,6 +11,12 @@
 - **Comprovante** (como no Android 1.9): nos detalhes da despesa, "Imagem" salva um PNG e "PDF" salva um PDF com o total, quem pagou, o que já foi recebido, o que falta e quem deve quanto, com o ícone e o nome do Finan+. Bom para mandar no grupo.
 - **Histórico**: em Meu dinheiro, "Buscar no histórico" (ou "Ver todas") abre todas as despesas, com busca por nome, pessoa ou observação e filtro por situação (pendentes, parcialmente pagas, quitadas).
 
+### Categorias e textos
+
+- **Categorias como no Android 1.11**: "Cartão de Crédito", "Cartão", "Limite Especial" e "Cheque especial" saem da lista de despesas (cartão é forma de pagamento), e "Empréstimo" ou "Financiamento" vira **Dívidas**, com lançamentos, recorrências e limites. Acontece uma vez por computador e também ao restaurar um backup antigo; lançamentos antigos guardam o nome que tinham.
+- **Sinal de menos tipográfico**: valores negativos aparecem como "− R$ 0,50", como no Android.
+- **Plurais certos** no lugar de "conta(s)", "lançamento(s)", "recorrência(s)", "dia(s)" e parecidos.
+
 ### Telas que cabem na janela e barra lateral recolhível
 
 - **Corrigido: em telas de 1366 px a página passava da janela** e cortava os cartões da direita (no Início, em Ajustes e nas outras abas). O GTK dava a todas as páginas a largura da mais larga, e o Resumo pedia uns 1540 px (as categorias com rosca, legenda e barras lado a lado). Agora cada página mede só a si mesma, as categorias do Resumo só ficam lado a lado em janelas bem largas e os botões de Contas e cartões quebram de linha. As capturas automáticas do GitHub medem a largura de cada página numa tela de 1366 px e falham se alguma passar.

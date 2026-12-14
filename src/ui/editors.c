@@ -393,7 +393,7 @@ static void tx_delete_confirmed(gpointer p) {
     DelCtx *d = p;
     int later = ops_later_parcels(APP->state, d->id);
     if (!later) { tx_delete_only(d); return; }
-    g_autofree char *msg = g_strdup_printf("Excluir também as %d parcela(s) seguinte(s)?", later);
+    g_autofree char *msg = later == 1 ? g_strdup("Excluir também a parcela seguinte?") : g_strdup_printf("Excluir também as %d parcelas seguintes?", later);
     DelCtx *n = g_new0(DelCtx, 1);
     n->id = g_strdup(d->id);
     n->f = d->f;
