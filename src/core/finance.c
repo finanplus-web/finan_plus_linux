@@ -411,6 +411,18 @@ char *csv_cell(const char *v) {
     return g_string_free(s, FALSE);
 }
 
+/* célula de valor: só número (com sinal), então não leva o apóstrofo contra fórmulas e o estorno continua numérico */
+static char *csv_number(const char *v) { return g_strdup_printf("\"%s\"", v); }
+
+/* o que o lançamento é, para quem soma a planilha: transferência, meta e pagamento de fatura não são gasto nem ganho */
+static const char *csv_movement(const Tx *t) {
+    if (tx_is_transfer(t)) return "transferencia";
+    if (tx_is_goal(t)) return "meta";
+    if (tx_is_payment(t)) return "pagamento de fatura";
+    if (tx_is_refund(t)) return "estorno";
+    return "normal";
+}
+
 static gint cmp_tx_date(gconstpointer a, gconstpointer b) {
     const Tx *x = *(Tx *const *)a, *y = *(Tx *const *)b;
     return (x->date > y->date) - (x->date < y->date);
@@ -419,7 +431,7 @@ static gint cmp_tx_date(gconstpointer a, gconstpointer b) {
 void txs_sort_by_date(GPtrArray *a) { g_ptr_array_sort(a, cmp_tx_date); }
 
 char *csv_build(const AppState *s) {
-    GString *out = g_string_new("\xEF\xBB\xBF" "data;tipo;categoria;descricao;valor;situacao;conta;cartao");
+    GString *out = g_string_new("\xEF\xBB\xBF" "data;tipo;categoria;descricao;valor;situacao;conta;cartao;movimento");
     g_autoptr(GPtrArray) sorted = g_ptr_array_new();
     for (guint i = 0; i < s->txs->len; i++) g_ptr_array_add(sorted, s->txs->pdata[i]);
     txs_sort_by_date(sorted);
@@ -428,13 +440,14 @@ char *csv_build(const AppState *s) {
         char d[11], v[32];
         Account *a = tx_is_card(t) ? NULL : app_account(s, t->account_id);
         Card *c = app_card(s, tx_is_card(t) ? t->card_id : t->card_payment);
-        const char *cols[8] = {
+        const char *cols[9] = {
             day_iso(t->date, d), t->kind == KIND_INCOME ? "receita" : "despesa", t->category, t->desc,
             money_input(t->value, v), t->paid ? "realizado" : "pendente", a ? a->name : "", c ? c->name : "",
+            csv_movement(t),
         };
         g_string_append(out, "\r\n");
-        for (int k = 0; k < 8; k++) {
-            g_autofree char *cell = csv_cell(cols[k]);
+        for (int k = 0; k < 9; k++) {
+            g_autofree char *cell = k == 4 ? csv_number(cols[k]) : csv_cell(cols[k]);
             if (k) g_string_append_c(out, ';');
             g_string_append(out, cell);
         }
