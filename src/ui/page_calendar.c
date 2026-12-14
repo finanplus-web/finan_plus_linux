@@ -282,7 +282,7 @@ static GtkWidget *invoice_row(const InvoiceDue *i) {
     gtk_widget_set_hexpand(t, TRUE);
     g_autofree char *title = g_strdup_printf("Fatura %s", i->card_name);
     w_add(t, w_label(title, "heading"));
-    w_add(t, w_label(i->overdue ? "Vencida · em aberto" : "Vence neste dia · clique para pagar", i->overdue ? "fin-late caption" : "fin-muted caption"));
+    w_add(t, w_label(i->overdue ? "Atrasada · em aberto" : "Vence neste dia · clique para pagar", i->overdue ? "fin-late caption" : "fin-muted caption"));
     w_add(row, t);
     g_autofree char *v = app_money(i->amount);
     g_autofree char *vs = g_strdup_printf("− %s", v);

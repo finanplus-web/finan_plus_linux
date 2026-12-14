@@ -257,13 +257,31 @@ static void tx_set_paid_items(TxEd *e, gboolean paid) {
                                                              : "O valor ficará pendente até ser recebido ou pago.");
 }
 
+/* título do campo de valor com o valor como o app entendeu ("1.500" = R$ 1.500,00; "1.50" = R$ 1,50) */
+static void tx_value_title(TxEd *e) {
+    const char *base = e->kind == KIND_INCOME ? "Valor da receita (R$)" : "Valor da despesa (R$)";
+    const char *txt = gtk_editable_get_text(GTK_EDITABLE(e->value));
+    Cents c = 0;
+    if (txt && *txt && money_parse(txt, &c) && c > 0) {
+        char b[32];
+        g_autofree char *t = g_strdup_printf("%s · %s", base, money_format(c, b));
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->value), t);
+    } else adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->value), base);
+}
+
+static void on_value_changed(GtkEditable *ed, TxEd *e) {
+    (void)ed;
+    gtk_widget_remove_css_class(e->value, "error");
+    tx_value_title(e);
+}
+
 static void tx_update_titles(TxEd *e) {
     const char *title = e->payment ? "Pagamento de fatura"
                         : e->kind == KIND_INCOME ? (e->is_new ? "Nova receita" : "Editar receita") : (e->is_new ? "Nova despesa" : "Editar despesa");
     adw_dialog_set_title(e->f->dialog, title);
     gtk_button_set_label(GTK_BUTTON(e->f->save), e->payment ? "Registrar pagamento" : e->kind == KIND_INCOME ? "Salvar receita" : "Salvar despesa");
     if (e->subtitle) gtk_label_set_text(GTK_LABEL(e->subtitle), e->kind == KIND_INCOME ? "Registre uma entrada de dinheiro" : "Registre uma saída de dinheiro");
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->value), e->kind == KIND_INCOME ? "Valor da receita (R$)" : "Valor da despesa (R$)");
+    tx_value_title(e);
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->account), e->payment ? "Pago com a conta" : e->kind == KIND_INCOME ? "Conta de destino" : "Conta");
 }
 
@@ -391,6 +409,15 @@ static void tx_save(GtkButton *b, TxEd *e) {
     };
     OpErr err;
     gboolean ok = ops_save_tx(APP->state, e->id, &d, APP->today, &err);
+    if (!ok) {
+        /* marca o campo com problema e deixa o cursor nele, além do aviso (auditoria de 14/12/2026, A4) */
+        GtkWidget *bad = g_str_has_prefix(err.title, "Valor") || g_str_has_prefix(err.title, "Limite") ? e->value
+                         : g_str_has_prefix(err.title, "Data") ? e->date : NULL;
+        if (bad) {
+            gtk_widget_add_css_class(bad, "error");
+            gtk_widget_grab_focus(bad);
+        }
+    }
     apply(e->f, ok, &err, e->id ? (e->kind == KIND_INCOME ? "Receita atualizada" : "Despesa atualizada")
                           : d.reps > 1 ? "Parcelas lançadas" : e->kind == KIND_INCOME ? "Receita salva" : "Despesa salva");
 }
@@ -440,6 +467,7 @@ static void on_paid_changed(GObject *o, GParamSpec *p, TxEd *e) {
 /* lançamento novo: trocar a data acompanha a situação (hoje = realizado) até a pessoa escolher por conta própria */
 static void on_date_changed(GtkEditable *ed, TxEd *e) {
     (void)ed;
+    gtk_widget_remove_css_class(e->date, "error");
     Day d;
     if (!e->is_new || e->paid_touched || !e->paid || !row_date_get(e->date, &d) || d == DAY_NONE) return;
     tx_set_paid_items(e, ops_default_paid(d, APP->today));
@@ -625,6 +653,7 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     g_signal_connect(f->save, "clicked", G_CALLBACK(tx_save), e);
     g_signal_connect(e->desc, "entry-activated", G_CALLBACK(tx_save), e);
     g_signal_connect(e->value, "entry-activated", G_CALLBACK(tx_save), e);
+    g_signal_connect(e->value, "changed", G_CALLBACK(on_value_changed), e);
     if (tx) g_signal_connect(delete_button(f, "Excluir lançamento"), "clicked", G_CALLBACK(tx_delete), e);
     tx_update_visibility(e);
     tx_hint_update(e);
@@ -1146,6 +1175,7 @@ static void sh_add_row(ShEd *e, const char *pid, const char *name, const char *s
     GtkWidget *rm = gtk_button_new_from_icon_name(close_icon);
     gtk_widget_add_css_class(rm, "flat");
     gtk_widget_set_tooltip_text(rm, "Remover participante");
+    w_a11y_name_from_tooltip(rm);
     g_signal_connect(rm, "clicked", G_CALLBACK(sh_row_remove), e);
     g_object_set_data(G_OBJECT(row), "name", n);
     g_object_set_data(G_OBJECT(row), "share", v);

@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Capturas de tela automáticas: compila o app, grava dados de demonstração (tools/demo_atual.py) e fotografa
-# as telas sob Xvfb em cada tema pedido. As imagens ficam no artefato "capturas" da execução.
+# as telas sob Xvfb em cada tema pedido. As imagens ficam no artefato "capturas" da execução, e as do README (docs/)
+# são atualizadas na main depois de cada merge, para a página do projeto e a ficha das lojas não mostrarem telas antigas.
 # Rodar: Actions › Capturas de tela › Run workflow (ou em cada pull request).
 name: Capturas de tela
 
@@ -13,9 +14,11 @@ on:
         description: 'Temas (ids do backup, separados por espaço)'
         default: 'light ceu ceuOled lavanda lavandaOled salvia salviaOled pessego pessegoOled oledGray'
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   capturas:
@@ -68,6 +71,9 @@ jobs:
             done
             # janela estreita (como no celular)
             sh tools/shot.sh "capturas/$tema-inicio-estreita.png" 0 420 860 || true
+            # Lançamentos no calendário
+            unset FINAN_PLUS_START_SECTION
+            FINAN_PLUS_START_VIEW=calendario sh tools/shot.sh "capturas/$tema-calendario.png" 1 1440 900 || true
           done
           # com um tema do sistema "agressivo" instalado (tools/gtk-hostil.css): o Finan+ tem que manter as próprias cores
           for tema in $TEMAS; do
@@ -79,6 +85,26 @@ jobs:
             unset XDG_CONFIG_HOME
           done
           ls -la capturas
+
+      - name: Atualizar as imagens do README (docs/)
+        # depois do merge na main (ou rodando à mão numa branch); em pull request só gera o artefato
+        if: github.event_name != 'pull_request'
+        run: |
+          set -e
+          cp_if() { [ -s "$1" ] && cp "$1" "$2" || echo "::warning::sem $1"; }
+          cp_if capturas/light-inicio.png docs/inicio.png
+          cp_if capturas/light-lancamentos.png docs/lancamentos.png
+          cp_if capturas/light-calendario.png docs/calendario.png
+          cp_if capturas/light-resumo.png docs/relatorios.png
+          cp_if capturas/light-ajustes.png docs/ajustes.png
+          cp_if capturas/light-inicio-estreita.png docs/janela-estreita.png
+          cp_if capturas/lavandaOled-ajustes.png docs/ajustes-escuro.png
+          git rm -q --ignore-unmatch docs/ajustes-tokyo.png
+          git add docs/*.png
+          if git diff --cached --quiet; then echo "Imagens já atualizadas"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Capturas do README atualizadas"
+          git push origin "HEAD:${{ github.ref_name }}"
 
       - name: Guardar as capturas
         uses: actions/upload-artifact@v4

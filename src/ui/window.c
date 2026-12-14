@@ -59,11 +59,18 @@ static void refresh_sidebar(void);
 static void toggle_sidebar(void);
 
 void app_refresh_page(PageId p) {
+    APP->page_stale[p] = FALSE;
     if (APP->page_refresh[p]) APP->page_refresh[p]();
 }
 
 void app_refresh(void) {
-    for (int p = 0; p < PAGE_COUNT; p++) app_refresh_page((PageId)p);
+    /* refaz só a página visível; as outras ficam marcadas e são refeitas ao abrir. Antes, cada salvamento
+     * reconstruía as seis páginas (auditoria de 14/12/2026, desempenho). A medição de largura do CI precisa de todas. */
+    gboolean all = g_getenv("FINAN_PLUS_WIDTH_REPORT") != NULL;
+    for (int p = 0; p < PAGE_COUNT; p++) {
+        if (all || (PageId)p == APP->page) app_refresh_page((PageId)p);
+        else APP->page_stale[p] = TRUE;
+    }
     refresh_sidebar();
 }
 
@@ -149,6 +156,7 @@ void app_show_page(PageId p) {
     /* Assistente oculto em Recursos do app: a página sai da lista e atalhos para ela levam ao Início */
     if (p == PAGE_ASSIST && APP->state && !feature_visible(APP->state, FEATURE_ASSISTANT)) p = PAGE_HOME;
     APP->page = p;
+    if (APP->page_stale[p]) app_refresh_page(p);
     gtk_stack_set_visible_child(GTK_STACK(W.content_stack), APP->page_root[p]);
     adw_window_title_set_title(W.title, PAGES[p].title);
     GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(W.sidebar_list), (int)p);
@@ -355,6 +363,12 @@ static gboolean tick(gpointer u) {
     Day t = day_today();
     if (t != APP->today) {
         /* virou o dia: saldos previstos, faturas, "Em atraso", resumo e recorrências do mês novo */
+        Ym old = day_ym(APP->today);
+        /* Lançamentos estava no mês corrente: acompanha a virada do mês */
+        if (day_ym(t) != old && APP->filters.from == ym_first(old) && APP->filters.to == ym_last(old)) {
+            APP->filters.from = ym_first(day_ym(t));
+            APP->filters.to = ym_last(day_ym(t));
+        }
         APP->today = t;
         if (generate_recurring(APP->state, t) > 0) app_commit();
         else app_refresh();

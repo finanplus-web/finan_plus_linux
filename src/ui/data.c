@@ -63,7 +63,8 @@ void data_export_csv(void) {
 void data_export_backup(void) {
     char d[11];
     g_autofree char *name = g_strdup_printf("backup-finan-plus-%s.json", day_iso(APP->today, d));
-    save_as("Salvar backup JSON", name, "application/json", "*.json", produce_backup, "Backup salvo");
+    /* o JSON não é cifrado (é o formato que o Android e o web leem): o aviso diz isso junto do nome do arquivo */
+    save_as("Salvar backup JSON", name, "application/json", "*.json", produce_backup, "Backup salvo sem criptografia, guarde em local seguro");
 }
 
 /* ---------------------------------------------------------------- restaurar */

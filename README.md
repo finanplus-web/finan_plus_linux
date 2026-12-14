@@ -9,8 +9,10 @@ Controle financeiro pessoal **simples, privado e offline**, agora nativo para Li
 | ![Lançamentos](docs/lancamentos.png) | ![Calendário](docs/calendario.png) |
 | **Resumo e simulador** | **Janela estreita** |
 | ![Resumo (antes Relatórios)](docs/relatorios.png) | ![Estreita](docs/janela-estreita.png) |
-| **Ajustes** | **Ajustes (tema escuro antigo, da 1.4.0)** |
-| ![Ajustes](docs/ajustes.png) | ![Ajustes num tema escuro da versão 1.4.0](docs/ajustes-tokyo.png) |
+| **Ajustes** | **Ajustes no tema Lavanda OLED** |
+| ![Ajustes](docs/ajustes.png) | ![Ajustes no tema Lavanda OLED](docs/ajustes-escuro.png) |
+
+As imagens são geradas pelo workflow de capturas a cada pull request, com dados de demonstração.
 
 - Lista completa do que o app faz: [FUNCIONALIDADES.md](FUNCIONALIDADES.md)
 - Como o assistente decide cada coisa: [ASSISTENTE.md](ASSISTENTE.md)

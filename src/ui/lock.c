@@ -173,7 +173,7 @@ GtkWidget *lock_page_new(void) {
         gtk_widget_add_css_class(b, "title-3");
         gtk_widget_set_size_request(b, 64, 64);
         gtk_widget_set_focusable(b, FALSE);
-        if (!keys[i]) gtk_widget_set_tooltip_text(b, "Apagar");
+        if (!keys[i]) { gtk_widget_set_tooltip_text(b, "Apagar"); w_a11y_name_from_tooltip(b); }
         g_signal_connect(b, "clicked", G_CALLBACK(key), NULL);
         gtk_grid_attach(GTK_GRID(grid), b, i % 3, i / 3, 1, 1);
     }

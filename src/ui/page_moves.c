@@ -57,7 +57,7 @@ const char *tx_status(const Tx *t, gboolean *late) {
     if (tx_is_refund(t)) return "Estorno no cartão";
     if (tx_is_card(t)) return "No cartão";
     if (t->paid) return t->kind == KIND_INCOME ? "Recebida" : "Paga";
-    if (t->date < APP->today) { if (late) *late = TRUE; return t->kind == KIND_INCOME ? "Vencida · a receber" : "Vencida · a pagar"; }
+    if (t->date < APP->today) { if (late) *late = TRUE; return t->kind == KIND_INCOME ? "Recebimento atrasado" : "Atrasada · a pagar"; }
     return t->kind == KIND_INCOME ? "A receber" : "A pagar";
 }
 
@@ -156,13 +156,17 @@ GtkWidget *tx_row_full(const Tx *t, gboolean with_date) {
         gtk_widget_set_tooltip_text(ic, tx_is_card(t) ? "Compra no cartão: entra na fatura" : "Pagamento de fatura");
         w_add(row, ic);
     } else {
-        GtkWidget *chk = w_button(NULL, t->paid ? "check" : NULL, t->paid ? "fin-check on" : "fin-check", toggle_paid, g_strdup(t->id), g_free);
+        /* caixa de seleção para leitores de tela: "Paga: Aluguel, desmarcada" (o círculo sozinho não dizia o estado) */
+        GtkWidget *chk = w_button_role(GTK_ACCESSIBLE_ROLE_CHECKBOX, NULL, t->paid ? "check" : NULL, t->paid ? "fin-check on" : "fin-check",
+                                       toggle_paid, g_strdup(t->id), g_free);
         if (!t->paid) gtk_button_set_label(GTK_BUTTON(chk), "");
         gtk_widget_set_valign(chk, GTK_ALIGN_CENTER);
         g_autofree char *tip = g_strdup_printf("%s: %s", t->kind == KIND_INCOME ? "Recebida" : "Paga", t->desc);
         gtk_widget_set_tooltip_text(chk, t->paid ? (t->kind == KIND_INCOME ? "Desfazer confirmação: recebido" : "Desfazer confirmação: pago")
                                                  : (t->kind == KIND_INCOME ? "Marcar como recebido" : "Marcar como pago"));
         gtk_accessible_update_property(GTK_ACCESSIBLE(chk), GTK_ACCESSIBLE_PROPERTY_LABEL, tip, -1);
+        gtk_accessible_update_state(GTK_ACCESSIBLE(chk), GTK_ACCESSIBLE_STATE_CHECKED,
+                                    t->paid ? GTK_ACCESSIBLE_TRISTATE_TRUE : GTK_ACCESSIBLE_TRISTATE_FALSE, -1);
         w_add(row, chk);
     }
     g_object_set_data_full(G_OBJECT(row), "id", g_strdup(t->id), g_free);
@@ -421,7 +425,8 @@ static void build_totals(void) {
     gtk_box_set_homogeneous(GTK_BOX(row), TRUE);
     w_add(row, sum_col("Receitas", f.income, "fin-money-mid fin-green", "a receber", p.to_receive, "caption fin-green", p.to_receive > 0));
     w_add(row, sum_col("Despesas", f.expense, "fin-money-mid fin-red", "a pagar", p.to_pay, "caption fin-red", p.to_pay > 0));
-    w_add(row, sum_col("Saldo", bal, bal < 0 ? "fin-money-mid fin-red" : "fin-money-mid", "previsto", forecast,
+    /* "Resultado", não "Saldo": é receitas menos despesas do período; "Saldo" na barra lateral é o dinheiro nas contas */
+    w_add(row, sum_col("Resultado", bal, bal < 0 ? "fin-money-mid fin-red" : "fin-money-mid", "previsto", forecast,
                        forecast < 0 ? "caption fin-red" : "caption fin-accent", has_pend));
     w_add(card, row);
     if (f.income > 0) {
@@ -477,7 +482,7 @@ static void build_pending(void) {
         w_add(tx, w_label(t->desc, "heading"));
         char d[11];
         gboolean late = t->date < APP->today;
-        g_autofree char *when = t->date == APP->today ? g_strdup("Vence hoje") : g_strdup_printf("%s %s", late ? "Venceu em" : "Vence em", day_br(t->date, d));
+        g_autofree char *when = t->date == APP->today ? g_strdup("Vence hoje") : g_strdup_printf("%s %s", late ? "Atrasada desde" : "Vence em", day_br(t->date, d));
         w_add(tx, w_label(when, late || t->date == APP->today ? "fin-late caption" : "fin-muted caption"));
         w_add(row, tx);
         GtkWidget *mv = w_money(t->value, t->kind == KIND_INCOME ? "fin-green" : NULL);

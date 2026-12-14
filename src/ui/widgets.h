@@ -54,6 +54,11 @@ GtkWidget *w_category_glyph(const char *category);
 
 /* ---- botões ---- */
 GtkWidget *w_button(const char *label, const char *icon, const char *classes, FinFn fn, gpointer data, GDestroyNotify destroy);
+/* igual a w_button, com outro papel para leitores de tela (ex.: GTK_ACCESSIBLE_ROLE_CHECKBOX) */
+GtkWidget *w_button_role(GtkAccessibleRole role, const char *label, const char *icon, const char *classes, FinFn fn, gpointer data,
+                         GDestroyNotify destroy);
+/* o nome acessível acompanha a dica (tooltip): para botões só com ícone */
+void w_a11y_name_from_tooltip(GtkWidget *w);
 GtkWidget *w_pill(const char *label, FinFn fn, gpointer data, GDestroyNotify destroy);
 /* link "Texto ›" (sem fundo), para "Abrir assistente", "Ver no calendário"… */
 GtkWidget *w_more_link(const char *label, FinFn fn, gpointer data, GDestroyNotify destroy);
