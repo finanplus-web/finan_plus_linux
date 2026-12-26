@@ -622,6 +622,114 @@ static TxDraft draft(const char *value, int reps, RepsMode mode, const char *car
     return d;
 }
 
+/* ------------------------------------------------------------------ fatura da compra (FATURA-DA-COMPRA.md)
+ * Os mesmos casos do app Android (InvoicePickTest.kt) e do web (tests/invoice.test.mjs). Fecha dia 18, vence dia 25. */
+
+static AppState *inv_state(void) {
+    AppState *s = app_state_new();
+    g_ptr_array_add(s->cards, card_new("c", "Roxinho", 500000, 18, 25));
+    return s;
+}
+
+static Tx *inv_parcel(AppState *s, int n) {
+    for (guint i = 0; i < s->txs->len; i++) if (((Tx *)s->txs->pdata[i])->parcel_n == n) return s->txs->pdata[i];
+    return NULL;
+}
+
+static void test_invoice_pick(void) {
+    Day today = D("2026-12-20");
+    Ym dec = ym_make(2026, 12), jan = ym_make(2027, 1);
+    OpErr e = {0};
+    {   /* sem escolha: pela data */
+        g_autoptr(AppState) s = inv_state();
+        TxDraft d = draft("100", 1, REPS_TOTAL, "c", FALSE, "2026-12-17", "Mercado");
+        g_assert_true(ops_save_tx(s, NULL, &d, today, &e));
+        Tx *t = s->txs->pdata[0];
+        g_assert_cmpint(t->invoice, ==, YM_NONE);
+        g_assert_cmpint(tx_invoice_ym(s->cards->pdata[0], t), ==, dec);
+    }
+    {   /* escolhida: janeiro, sem mudar a data; o status do cartão usa a escolhida */
+        g_autoptr(AppState) s = inv_state();
+        TxDraft d = draft("100", 1, REPS_TOTAL, "c", FALSE, "2026-12-17", "Mercado");
+        d.invoice_set = TRUE; d.invoice = jan;
+        g_assert_true(ops_save_tx(s, NULL, &d, today, &e));
+        Tx *t = s->txs->pdata[0];
+        g_assert_cmpint(t->invoice, ==, jan);
+        g_assert_cmpint(t->date, ==, D("2026-12-17"));
+        CardStatus st;
+        card_status(s, s->cards->pdata[0], today, &st);
+        g_assert_cmpuint(st.invoices->len, ==, 1);
+        g_assert_cmpint(g_array_index(st.invoices, Invoice, 0).ym, ==, jan);
+        g_assert_cmpint(g_array_index(st.invoices, Invoice, 0).due, ==, D("2027-01-25"));
+        card_status_clear(&st);
+        /* backup: "invoice":"2027-01" e volta igual */
+        g_autofree char *j = backup_to_json(s, "teste");
+        g_assert_true(contains(j, "\"invoice\":\"2027-01\""));
+        g_autoptr(AppState) b = backup_parse(j, -1, NULL, NULL);
+        g_assert_nonnull(b);
+        g_assert_cmpint(((Tx *)b->txs->pdata[0])->invoice, ==, jan);
+        /* editar sem mexer mantém; "Usar automático" tira */
+        TxDraft d2 = draft("120", 1, REPS_TOTAL, "c", FALSE, "2026-12-17", "Mercado");
+        g_assert_true(ops_save_tx(s, t->id, &d2, today, &e));
+        g_assert_cmpint(t->invoice, ==, jan);
+        d2.invoice_set = TRUE; d2.invoice = YM_NONE;
+        g_assert_true(ops_save_tx(s, t->id, &d2, today, &e));
+        g_assert_cmpint(t->invoice, ==, YM_NONE);
+    }
+    {   /* escolher a automática não grava nada */
+        g_autoptr(AppState) s = inv_state();
+        TxDraft d = draft("100", 1, REPS_TOTAL, "c", FALSE, "2026-12-17", "Mercado");
+        d.invoice_set = TRUE; d.invoice = dec;
+        g_assert_true(ops_save_tx(s, NULL, &d, today, &e));
+        g_assert_cmpint(((Tx *)s->txs->pdata[0])->invoice, ==, YM_NONE);
+    }
+    {   /* parcelada: uma por mês a partir da escolhida */
+        g_autoptr(AppState) s = inv_state();
+        TxDraft d = draft("300", 3, REPS_TOTAL, "c", FALSE, "2026-12-17", "TV");
+        d.invoice_set = TRUE; d.invoice = jan;
+        g_assert_true(ops_save_tx(s, NULL, &d, today, &e));
+        Card *c = s->cards->pdata[0];
+        for (int n = 1; n <= 3; n++) g_assert_cmpint(tx_invoice_ym(c, inv_parcel(s, n)), ==, jan + n - 1);
+    }
+    {   /* mover para a seguinte e voltar */
+        g_autoptr(AppState) s = inv_state();
+        TxDraft d = draft("200", 1, REPS_TOTAL, "c", FALSE, "2026-12-15", "Posto");
+        g_assert_true(ops_save_tx(s, NULL, &d, today, &e));
+        Tx *t = s->txs->pdata[0];
+        g_assert_true(ops_move_invoice(s, t->id, 1, &e));
+        g_assert_cmpint(t->invoice, ==, jan);
+        g_assert_true(ops_move_invoice(s, t->id, -1, &e));
+        g_assert_cmpint(t->invoice, ==, YM_NONE);
+    }
+    {   /* mover uma parcela leva as seguintes; editar a primeira para janeiro também */
+        g_autoptr(AppState) s = inv_state();
+        TxDraft d = draft("300", 3, REPS_TOTAL, "c", FALSE, "2026-12-16", "TV");
+        g_assert_true(ops_save_tx(s, NULL, &d, today, &e));
+        Card *c = s->cards->pdata[0];
+        g_assert_true(ops_move_invoice(s, inv_parcel(s, 2)->id, 1, &e));
+        g_assert_cmpint(tx_invoice_ym(c, inv_parcel(s, 1)), ==, dec);
+        g_assert_cmpint(tx_invoice_ym(c, inv_parcel(s, 2)), ==, jan + 1);
+        g_assert_cmpint(tx_invoice_ym(c, inv_parcel(s, 3)), ==, jan + 2);
+        g_autoptr(AppState) s2 = inv_state();
+        g_assert_true(ops_save_tx(s2, NULL, &d, today, &e));
+        TxDraft ed = draft("100", 1, REPS_TOTAL, "c", FALSE, "2026-12-16", "TV (1/3)");
+        ed.invoice_set = TRUE; ed.invoice = jan;
+        g_assert_true(ops_save_tx(s2, inv_parcel(s2, 1)->id, &ed, today, &e));
+        Card *c2 = s2->cards->pdata[0];
+        for (int n = 1; n <= 3; n++) g_assert_cmpint(tx_invoice_ym(c2, inv_parcel(s2, n)), ==, jan + n - 1);
+    }
+    {   /* fora do cartão: mover recusa e o backup ignora o campo */
+        g_autoptr(AppState) s = inv_state();
+        TxDraft d = draft("100", 1, REPS_TOTAL, "", FALSE, "2026-12-17", "Pão");
+        g_assert_true(ops_save_tx(s, NULL, &d, today, &e));
+        g_assert_false(ops_move_invoice(s, ((Tx *)s->txs->pdata[0])->id, 1, &e));
+        const char *j = "{\"txs\":[{\"id\":\"a\",\"kind\":\"expense\",\"value\":1,\"date\":\"2026-12-01\",\"desc\":\"x\",\"category\":\"Outros\",\"paid\":true,\"invoice\":\"2027-01\"}]}";
+        g_autoptr(AppState) b = backup_parse(j, -1, NULL, NULL);
+        g_assert_nonnull(b);
+        g_assert_cmpint(((Tx *)b->txs->pdata[0])->invoice, ==, YM_NONE);
+    }
+}
+
 /* auditoria de 14/12/2026 (B2): já pago editado para data futura entra hoje, com a data escolhida como prevista,
  * e o saldo atual continua igual ao saldo do dia */
 static void test_edit_paid_future(void) {
@@ -1773,5 +1881,6 @@ int main(int argc, char **argv) {
     g_test_add_func("/debts/list-summary", test_debts);
     g_test_add_func("/shared/rules-backup", test_shared);
     g_test_add_func("/categories/migrate-111", test_categories_migrate);
+    g_test_add_func("/invoice/pick-move-backup", test_invoice_pick);
     return g_test_run();
 }

@@ -68,6 +68,7 @@ Tx *tx_new(const char *id, Kind kind, Cents value, Day date, const char *desc, c
     t->transfer_id = dup0("");
     t->note = dup0("");
     t->scheduled_date = DAY_NONE;
+    t->invoice = YM_NONE;
     return t;
 }
 
@@ -82,6 +83,7 @@ Tx *tx_copy(const Tx *s) {
     tx_set_str(&t->goal_id, s->goal_id);
     tx_set_str(&t->transfer_id, s->transfer_id);
     tx_set_str(&t->note, s->note);
+    t->invoice = s->invoice;
     return t;
 }
 

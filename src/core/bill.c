@@ -536,7 +536,7 @@ Cents bill_app_total(const AppState *s, const Card *c, Ym ym) {
     Cents t = 0;
     for (guint i = 0; i < s->txs->len; i++) {
         const Tx *x = g_ptr_array_index(s->txs, i);
-        if (strcmp(x->card_id, c->id) == 0 && x->kind == KIND_EXPENSE && invoice_ym(c, x->date) == ym) t += x->value;
+        if (strcmp(x->card_id, c->id) == 0 && x->kind == KIND_EXPENSE && tx_invoice_ym(c, x) == ym) t += x->value;
     }
     return t;
 }

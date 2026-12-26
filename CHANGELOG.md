@@ -1,5 +1,9 @@
 # Changelog — Finan+ para Linux
 
+## Não lançado
+
+- **Escolher a fatura da compra no cartão** (como no Android e no web; [FATURA-DA-COMPRA.md](docs/recursos/FATURA-DA-COMPRA.md)): quando o banco fecha a fatura em outro dia, no meio da manhã ou lança a compra com atraso, dá para dizer em qual fatura a compra entra. No lançamento, **Mais opções › Fatura** tem a automática, a anterior e a seguinte. Ao abrir o cartão em Meu dinheiro, **Compras por fatura** passa de fatura em fatura e cada compra pode ir para a anterior ou a seguinte, com as parcelas seguintes junto. A data da compra não muda, e o backup ganha o campo `invoice`.
+
 ## 1.6.0 — Backup automático, comprovantes e correções da auditoria (14/12/2026)
 
 ### Backup automático
