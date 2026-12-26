@@ -57,6 +57,8 @@ typedef struct { char *name; Cents value; } CatTotal;
 
 /* ---- cartões e faturas ---- */
 Ym invoice_ym(const Card *card, Day date);
+/* fatura em que a compra entra: a escolhida à mão (t->invoice) ou a da data (FATURA-DA-COMPRA.md) */
+Ym tx_invoice_ym(const Card *card, const Tx *t);
 Day invoice_due(const Card *card, Ym ym);
 Day invoice_close(const Card *card, Ym ym);
 void card_status(const AppState *s, const Card *card, Day today, CardStatus *out);

@@ -80,6 +80,36 @@ static char *clean_note(const char *raw) {
 
 /* ------------------------------------------------------------------ lançamentos */
 
+/* ------------------------------------------------------------------ fatura da compra (FATURA-DA-COMPRA.md) */
+
+/* parcela seguinte da mesma compra no mesmo cartão (pelo número da parcela; sem número, pela data) */
+static gboolean later_in_group(const Tx *t, const Tx *o) {
+    if (o == t || !t->group_id[0] || strcmp(o->group_id, t->group_id) != 0 || strcmp(o->card_id, t->card_id) != 0) return FALSE;
+    return (t->parcel_n > 0 && o->parcel_n > 0) ? o->parcel_n > t->parcel_n : o->date > t->date;
+}
+
+/* a compra vai [months] faturas para frente (ou para trás); volta a automática quando coincide */
+static void shift_invoice(const AppState *s, Tx *t, int months) {
+    Card *c = app_card(s, t->card_id);
+    if (!c) return;
+    Ym target = tx_invoice_ym(c, t) + months;
+    t->invoice = target == invoice_ym(c, t->date) ? YM_NONE : target;
+}
+
+gboolean ops_move_invoice(AppState *s, const char *id, int months, OpErr *err) {
+    Tx *t = app_tx(s, id);
+    if (!t) return fail(err, REVISE, "Lançamento não encontrado.");
+    if (!t->card_id[0] || t->kind != KIND_EXPENSE) return fail(err, "Mover de fatura", "Só compras no cartão têm fatura.");
+    if (!app_card(s, t->card_id)) return fail(err, "Mover de fatura", "O cartão desta compra não existe mais.");
+    if (months == 0 || ABS(months) > 24) return fail(err, "Mover de fatura", "Escolha a fatura anterior ou a seguinte.");
+    for (guint i = 0; i < s->txs->len; i++) {
+        Tx *o = s->txs->pdata[i];
+        if (later_in_group(t, o)) shift_invoice(s, o, months);
+    }
+    shift_invoice(s, t, months);
+    return TRUE;
+}
+
 gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day today, OpErr *err) {
     Cents value = 0;
     gboolean value_ok = money_parse(d->value, &value);
@@ -111,6 +141,10 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
         /* valida antes de mudar qualquer campo: salvamento recusado não pode deixar o lançamento alterado */
         if (!money_room(s, ABS(t->value), ABS(value), err)) return FALSE;
         if (note) tx_set_str(&t->note, note);
+        /* fatura antes da edição, em meses depois da da data (para levar as parcelas seguintes junto) */
+        g_autofree char *old_card = g_strdup(t->card_id);
+        Card *oc = old_card[0] ? app_card(s, old_card) : NULL;
+        int old_k = oc ? tx_invoice_ym(oc, t) - invoice_ym(oc, t->date) : 0;
         g_autofree char *acc = g_strdup(account_id), *cat = g_strdup(category), *cid = g_strdup(card_id);
         tx_set_str(&t->desc, desc);
         t->value = value;
@@ -125,6 +159,18 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
             t->date = date;
             t->scheduled_date = sched;
             tx_set_str(&t->card_id, cid);
+            /* fatura (FATURA-DA-COMPRA.md): a escolhida agora; sem escolha, a que já tinha (no mesmo cartão) */
+            Card *nc = card ? app_card(s, cid) : NULL;
+            Ym want = !nc ? YM_NONE : d->invoice_set ? d->invoice : strcmp(old_card, cid) == 0 ? t->invoice : YM_NONE;
+            t->invoice = (nc && want != YM_NONE && want != invoice_ym(nc, t->date)) ? want : YM_NONE;
+            /* parcela movida de fatura pela tela do lançamento: as parcelas seguintes da compra vão junto */
+            if (d->invoice_set && nc && oc && strcmp(old_card, cid) == 0 && t->group_id[0]) {
+                int shift = (tx_invoice_ym(nc, t) - invoice_ym(nc, t->date)) - old_k;
+                if (shift) for (guint i = 0; i < s->txs->len; i++) {
+                    Tx *o = s->txs->pdata[i];
+                    if (later_in_group(t, o)) shift_invoice(s, o, shift);
+                }
+            }
         }
         return TRUE;
     }
@@ -147,6 +193,9 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
     if (!money_room(s, 0, added + (d->recurring ? value : 0), err)) return FALSE;
     Day entry_date, sched;
     tx_dates(NULL, d->date, paid, card, today, &entry_date, &sched);
+    /* fatura escolhida (FATURA-DA-COMPRA.md): quantos meses depois (ou antes) da automática */
+    Card *cc = card ? app_card(s, card_id) : NULL;
+    int inv_shift = (cc && d->invoice_set && d->invoice != YM_NONE) ? d->invoice - invoice_ym(cc, entry_date) : 0;
     if (n > 1) {
         g_autofree char *group = ids_new();
         g_autofree char *acc = g_strdup(account_id), *cat = g_strdup(category);
@@ -159,6 +208,7 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
             Tx *t = tx_new(id, d->kind, values[i], i == 0 ? entry_date : day_plus_months_clamped(d->date, i), pdesc, cat,
                            ipaid, acc, card_id);
             if (i == 0 && ipaid) t->scheduled_date = sched;
+            if (inv_shift) t->invoice = invoice_ym(cc, t->date) + inv_shift;
             /* a anotação vale para a compra toda: vai em cada parcela */
             if (note) tx_set_str(&t->note, note);
             tx_set_str(&t->group_id, group);
@@ -170,6 +220,7 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
         g_autofree char *id = ids_new();
         Tx *t = tx_new(id, d->kind, value, entry_date, desc, category, paid, account_id, card_id);
         t->scheduled_date = sched;
+        if (inv_shift) t->invoice = invoice_ym(cc, entry_date) + inv_shift;
         if (note) tx_set_str(&t->note, note);
         g_ptr_array_add(s->txs, t);
     }

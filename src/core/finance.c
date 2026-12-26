@@ -13,6 +13,10 @@ Ym invoice_ym(const Card *card, Day date) {
     return day_dom(date) > close ? ym + 1 : ym;
 }
 
+Ym tx_invoice_ym(const Card *card, const Tx *t) {
+    return t->invoice != YM_NONE ? t->invoice : invoice_ym(card, t->date);
+}
+
 Day invoice_due(const Card *card, Ym ym) {
     return ym_day_clamped(card->due > card->close ? ym : ym + 1, card->due);
 }
@@ -33,7 +37,7 @@ void card_status(const AppState *s, const Card *card, Day today, CardStatus *out
         Tx *t = s->txs->pdata[i];
         if (t->kind == KIND_EXPENSE && strcmp(t->card_id, card->id) == 0) {
             spent += t->value;
-            Ym k = invoice_ym(card, t->date);
+            Ym k = tx_invoice_ym(card, t);
             guint j;
             for (j = 0; j < by->len; j++) if (g_array_index(by, YmTotal, j).ym == k) break;
             if (j == by->len) { YmTotal n = {k, 0}; g_array_append_val(by, n); }

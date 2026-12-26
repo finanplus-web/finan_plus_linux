@@ -110,6 +110,9 @@ typedef struct {
     char *transfer_id;
     /* anotação livre (Finan+ web 1.7), fora de qualquer cálculo; até NOTE_MAX caracteres */
     char *note;
+    /* fatura escolhida à mão numa compra no cartão (FATURA-DA-COMPRA.md), como mês; YM_NONE = pela data e o
+     * fechamento. Para quando o banco fecha em outro dia, no meio do dia ou lança a compra com atraso. */
+    Ym invoice;
 } Tx;
 
 /* pagamento de fatura (debita a conta, não é despesa nova) */

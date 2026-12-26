@@ -31,6 +31,11 @@ typedef struct {
     gboolean refund;
     /* anotação livre (NULL = sem mudança ao editar; "" = apagar) */
     const char *note;
+    /* fatura escolhida à mão (FATURA-DA-COMPRA.md), valendo só com invoice_set; YM_NONE com invoice_set = automática.
+     * Sem invoice_set, um lançamento editado mantém a escolha que tinha. Numa compra parcelada nova, vale para a
+     * primeira parcela e as outras seguem uma por mês. */
+    gboolean invoice_set;
+    Ym invoice;
 } TxDraft;
 
 /* [today]: um lançamento novo realizado com data futura passa a contar hoje e guarda a data prevista;
@@ -40,6 +45,9 @@ gboolean ops_save_tx(AppState *s, const char *edit_id, const TxDraft *d, Day tod
 #define ops_default_paid(date, today) ((date) == (today))
 /* parcelas seguintes do mesmo grupo (para perguntar se exclui junto) */
 int ops_later_parcels(const AppState *s, const char *id);
+/* Mover uma compra do cartão para a fatura anterior (months = -1) ou a seguinte (+1); as parcelas seguintes vão
+ * junto. A data da compra não muda: só a fatura em que ela entra (FATURA-DA-COMPRA.md). */
+gboolean ops_move_invoice(AppState *s, const char *id, int months, OpErr *err);
 void ops_delete_tx(AppState *s, const char *id, gboolean with_later);
 /* ao confirmar, a data vira [today] e a original fica como prevista; ao voltar a pendente, a prevista volta */
 void ops_toggle_paid(AppState *s, const char *id, Day today);

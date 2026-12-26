@@ -209,6 +209,10 @@ typedef struct {
     GtkWidget *seg_exp, *seg_inc;
     GtkWidget *desc, *value, *cat, *method, *card, *account, *date, *paid, *reps, *mode, *recurring;
     GtkWidget *refund, *note; /* estorno no cartão e anotação (Android 1.14 e web 1.7) */
+    GtkWidget *inv;           /* fatura da compra no cartão (FATURA-DA-COMPRA.md) */
+    Ym inv_pick, inv_init;    /* escolhida agora e ao abrir; YM_NONE = automática */
+    Ym inv_opts[4];
+    int inv_n;
     GtkWidget *hint, *hint_title, *hint_src, *hint_why_box;
     GtkWidget *bill; /* atalho "Ler fatura ou boleto" (só despesa nova) */
     GtkWidget *subtitle, *more_btn, *more; /* "Mais opções" (1.6.0): conta, situação, parcelas e repetição */
@@ -287,6 +291,64 @@ static void tx_update_titles(TxEd *e) {
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->account), e->payment ? "Pago com a conta" : e->kind == KIND_INCOME ? "Conta de destino" : "Conta");
 }
 
+/* ---- fatura da compra (FATURA-DA-COMPRA.md): automática, a anterior e a seguinte */
+static char *inv_name(const Card *c, Ym ym, gboolean automatic) {
+    Day due = invoice_due(c, ym);
+    return g_strdup_printf("%s%s/%d · vence %02d/%02d", automatic ? "Automática: " : "", BR_MONTHS_SHORT[ym_month(ym) - 1], ym_year(ym),
+                           day_dom(due), ym_month(day_ym(due)));
+}
+
+static void tx_inv_subtitle(TxEd *e, const Card *c, Ym automatic) {
+    g_autofree char *sub = e->inv_pick == YM_NONE
+        ? g_strdup_printf("Pela data da compra e o fechamento no dia %d. Se o banco colocou a compra em outra fatura, escolha aqui.", c->close)
+        : g_strdup_printf("Pela data, entraria na fatura de %s/%d. O Finan+ vai manter a escolhida.", BR_MONTHS_SHORT[ym_month(automatic) - 1], ym_year(automatic));
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(e->inv), sub);
+}
+
+static Card *tx_inv_card(TxEd *e, Day *date) {
+    if (!e->inv || !tx_card_mode(e)) return NULL;
+    if (!row_date_get(e->date, date) || *date == DAY_NONE) return NULL;
+    return app_card(APP->state, card_at(row_combo_get(e->card)));
+}
+
+static void on_inv_changed(GObject *o, GParamSpec *p, TxEd *e);
+
+static void tx_inv_refresh(TxEd *e) {
+    if (!e->inv) return;
+    Day d;
+    Card *c = tx_inv_card(e, &d);
+    gtk_widget_set_visible(e->inv, c != NULL);
+    if (!c) return;
+    Ym a = invoice_ym(c, d);
+    if (e->inv_pick == a) e->inv_pick = YM_NONE;
+    e->inv_n = 0;
+    e->inv_opts[e->inv_n++] = YM_NONE;
+    e->inv_opts[e->inv_n++] = a - 1;
+    e->inv_opts[e->inv_n++] = a + 1;
+    if (e->inv_pick != YM_NONE && e->inv_pick != a - 1 && e->inv_pick != a + 1) e->inv_opts[e->inv_n++] = e->inv_pick;
+    g_autoptr(GPtrArray) names = g_ptr_array_new_with_free_func(g_free);
+    const char *sel = NULL;
+    for (int i = 0; i < e->inv_n; i++) {
+        char *n = i == 0 ? inv_name(c, a, TRUE) : inv_name(c, e->inv_opts[i], FALSE);
+        g_ptr_array_add(names, n);
+        if (e->inv_opts[i] == e->inv_pick) sel = n;
+    }
+    g_signal_handlers_block_by_func(e->inv, on_inv_changed, e);
+    combo_set_items(e->inv, names, sel);
+    g_signal_handlers_unblock_by_func(e->inv, on_inv_changed, e);
+    tx_inv_subtitle(e, c, a);
+}
+
+static void on_inv_changed(GObject *o, GParamSpec *p, TxEd *e) {
+    (void)o; (void)p;
+    guint i = adw_combo_row_get_selected(ADW_COMBO_ROW(e->inv));
+    if ((int)i >= e->inv_n) return;
+    e->inv_pick = e->inv_opts[i];
+    Day d;
+    Card *c = tx_inv_card(e, &d);
+    if (c) tx_inv_subtitle(e, c, invoice_ym(c, d));
+}
+
 static void tx_update_visibility(TxEd *e) {
     gboolean can_card = e->allow_card && e->kind == KIND_EXPENSE && APP->state->cards->len && !e->payment;
     gboolean card = tx_card_mode(e);
@@ -303,6 +365,7 @@ static void tx_update_visibility(TxEd *e) {
     tx_update_titles(e);
     if (e->mode) gtk_widget_set_visible(e->mode, adw_spin_row_get_value(ADW_SPIN_ROW(e->reps)) > 1);
     if (e->bill) gtk_widget_set_visible(e->bill, e->kind == KIND_EXPENSE);
+    tx_inv_refresh(e);
 }
 
 /* troca o formulário pela leitura da fatura (o que foi digitado aqui não é usado lá) */
@@ -408,6 +471,8 @@ static void tx_save(GtkButton *b, TxEd *e) {
         .recurring = e->recurring ? row_switch_get(e->recurring) : FALSE,
         .refund = e->refund && card && row_switch_get(e->refund),
         .note = e->note ? row_text(e->note) : NULL,
+        .invoice_set = card && e->inv && e->inv_pick != e->inv_init,
+        .invoice = e->inv_pick,
     };
     OpErr err;
     gboolean ok = ops_save_tx(APP->state, e->id, &d, APP->today, &err);
@@ -470,6 +535,7 @@ static void on_paid_changed(GObject *o, GParamSpec *p, TxEd *e) {
 static void on_date_changed(GtkEditable *ed, TxEd *e) {
     (void)ed;
     gtk_widget_remove_css_class(e->date, "error");
+    tx_inv_refresh(e);
     Day d;
     if (!e->is_new || e->paid_touched || !e->paid || !row_date_get(e->date, &d) || d == DAY_NONE) return;
     tx_set_paid_items(e, ops_default_paid(d, APP->today));
@@ -614,6 +680,13 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
         gadd(gd, e->refund);
     }
     if (!e->payment) {
+        e->inv = adw_combo_row_new();
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->inv), "Fatura");
+        e->inv_pick = e->inv_init = tx && tx_is_card(tx) ? tx->invoice : YM_NONE;
+        gadd(gd, e->inv);
+        g_signal_connect(e->inv, "notify::selected", G_CALLBACK(on_inv_changed), e);
+    }
+    if (!e->payment) {
         e->note = row_entry("Anotação (opcional)", tx ? tx->note : "", NOTE_MAX);
         gtk_widget_set_tooltip_text(e->note, "Um lembrete só seu: não entra em nenhum cálculo");
         gadd(gd, e->note);
@@ -650,6 +723,7 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     g_signal_connect(e->more_btn, "clicked", G_CALLBACK(on_more), e);
     g_signal_connect(e->date, "changed", G_CALLBACK(on_date_changed), e);
     g_signal_connect(e->method, "notify::selected", G_CALLBACK(on_tx_changed), e);
+    g_signal_connect(e->card, "notify::selected", G_CALLBACK(on_tx_changed), e);
     g_signal_connect(e->desc, "changed", G_CALLBACK(on_desc), e);
     g_signal_connect(e->cat, "notify::selected", G_CALLBACK(on_cat_changed), e);
     g_signal_connect(f->save, "clicked", G_CALLBACK(tx_save), e);
@@ -855,8 +929,92 @@ void editor_account(const char *id) {
 
 /* ================================================================ cartão */
 
-typedef struct { Frame *f; char *id; GtkWidget *name, *limit, *close, *due; } CardEd;
+typedef struct {
+    Frame *f; char *id; GtkWidget *name, *limit, *close, *due;
+    GtkWidget *inv_box; /* compras da fatura mostrada, com mover para a anterior ou a seguinte (FATURA-DA-COMPRA.md) */
+    Ym inv_ym;
+} CardEd;
 static void card_ed_free(CardEd *e) { g_free(e->id); g_free(e); }
+
+/* ---- compras por fatura (FATURA-DA-COMPRA.md) */
+typedef struct { CardEd *e; char *tx_id; int by; } InvMove;
+static void inv_move_free(gpointer p) { InvMove *m = p; g_free(m->tx_id); g_free(m); }
+static void card_inv_fill(CardEd *e);
+
+static void card_inv_shift(CardEd *e, int by) { e->inv_ym += by; card_inv_fill(e); }
+static void card_inv_prev(gpointer p) { card_inv_shift(p, -1); }
+static void card_inv_next(gpointer p) { card_inv_shift(p, 1); }
+
+static void card_inv_move(gpointer p) {
+    InvMove *m = p;
+    CardEd *e = m->e;
+    int by = m->by;
+    OpErr err;
+    if (!ops_move_invoice(APP->state, m->tx_id, by, &err)) { dlg_notice(err.title, err.msg); return; }
+    app_commit();
+    Ym to = e->inv_ym + by;
+    app_toast("Compra movida para a fatura de %s/%d.", BR_MONTHS_SHORT[ym_month(to) - 1], ym_year(to));
+    card_inv_fill(e); /* destrói o botão clicado (e [m]) depois do uso */
+}
+
+static void card_inv_fill(CardEd *e) {
+    Card *c = app_card(APP->state, e->id);
+    if (!c || !e->inv_box) return;
+    w_clear(e->inv_box);
+    Ym ym = e->inv_ym;
+    char d1[11], d2[11];
+    GtkWidget *nav = w_hbox(8);
+    GtkWidget *prev = w_button(NULL, "chevron-left", "circular flat", card_inv_prev, e, NULL);
+    gtk_widget_set_tooltip_text(prev, "Fatura anterior");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(prev), GTK_ACCESSIBLE_PROPERTY_LABEL, "Fatura anterior", -1);
+    GtkWidget *next = w_button(NULL, "chevron-right", "circular flat", card_inv_next, e, NULL);
+    gtk_widget_set_tooltip_text(next, "Próxima fatura");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(next), GTK_ACCESSIBLE_PROPERTY_LABEL, "Próxima fatura", -1);
+    g_autofree char *head = g_strdup_printf("Fatura de %s/%d · fecha %s · vence %s", BR_MONTHS_SHORT[ym_month(ym) - 1], ym_year(ym),
+                                            day_br(invoice_close(c, ym), d1), day_br(invoice_due(c, ym), d2));
+    GtkWidget *hl = w_label(head, "heading");
+    gtk_widget_set_hexpand(hl, TRUE);
+    gtk_label_set_wrap(GTK_LABEL(hl), TRUE);
+    w_add(nav, prev);
+    w_add(nav, hl);
+    w_add(nav, next);
+    w_add(e->inv_box, nav);
+    GtkWidget *list = gtk_list_box_new();
+    gtk_widget_add_css_class(list, "boxed-list");
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
+    int n = 0;
+    for (guint i = 0; i < APP->state->txs->len; i++) {
+        Tx *t = APP->state->txs->pdata[i];
+        if (t->kind != KIND_EXPENSE || strcmp(t->card_id, c->id) != 0 || tx_invoice_ym(c, t) != ym) continue;
+        n++;
+        GtkWidget *row = adw_action_row_new();
+        adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), FALSE);
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), t->desc);
+        g_autofree char *val = app_money(t->value);
+        g_autofree char *sub = g_strdup_printf("%s · %s · %s%s", day_br(t->date, d1), t->category, val,
+                                               t->invoice != YM_NONE ? " · fatura escolhida" : "");
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(row), sub);
+        for (int k = 0; k < 2; k++) {
+            int by = k == 0 ? -1 : 1;
+            Ym to = ym + by;
+            InvMove *m = g_new0(InvMove, 1);
+            m->e = e; m->tx_id = g_strdup(t->id); m->by = by;
+            g_autofree char *lbl = g_strdup_printf("%s %s/%d", by < 0 ? "‹" : "Para", BR_MONTHS_SHORT[ym_month(to) - 1], ym_year(to));
+            g_autofree char *full = by < 0 ? g_strdup_printf("Para %s/%d", BR_MONTHS_SHORT[ym_month(to) - 1], ym_year(to)) : g_strdup_printf("%s ›", lbl);
+            GtkWidget *b = w_button(full, NULL, "flat", card_inv_move, m, inv_move_free);
+            g_autofree char *tip = g_strdup_printf("Mover %s para a fatura de %s/%d", t->desc, BR_MONTHS_SHORT[ym_month(to) - 1], ym_year(to));
+            gtk_widget_set_tooltip_text(b, tip);
+            gtk_widget_set_valign(b, GTK_ALIGN_CENTER);
+            adw_action_row_add_suffix(ADW_ACTION_ROW(row), b);
+        }
+        gtk_list_box_append(GTK_LIST_BOX(list), row);
+    }
+    if (n) w_add(e->inv_box, list);
+    else w_add(e->inv_box, w_label_wrap("Nenhuma compra nesta fatura.", "fin-muted"));
+    w_add(e->inv_box, w_label_wrap("Se o banco colocou uma compra em outra fatura (fechou em outro dia, no meio do dia ou lançou com atraso), "
+                                   "mova para a anterior ou a seguinte. A data da compra não muda; numa compra parcelada, as parcelas "
+                                   "seguintes vão junto.", "fin-muted caption"));
+}
 
 static void card_save(GtkButton *b, CardEd *e) {
     (void)b;
@@ -945,6 +1103,17 @@ void editor_card(const char *id) {
             g_object_set_data_full(G_OBJECT(row), "card-id", g_strdup(c->id), g_free);
             w_add(f->content, row);
         }
+        /* compras por fatura: começa na fatura em aberto (sem ela, na mais recente ou na de hoje) */
+        CardStatus st;
+        card_status(APP->state, c, APP->today, &st);
+        const Invoice *cur = card_status_current(&st);
+        e->inv_ym = cur ? cur->ym : st.invoices->len ? g_array_index(st.invoices, Invoice, st.invoices->len - 1).ym : invoice_ym(c, APP->today);
+        card_status_clear(&st);
+        GtkWidget *gi = group(f->content, "Compras por fatura");
+        (void)gi;
+        e->inv_box = w_vbox(8);
+        w_add(f->content, e->inv_box);
+        card_inv_fill(e);
         g_signal_connect(delete_button(f, "Excluir cartão"), "clicked", G_CALLBACK(card_delete), e);
     }
     frame_present(f, e->name);

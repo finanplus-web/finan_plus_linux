@@ -404,6 +404,8 @@ static AppState *normalize(JsonNode *root, Dropped *d, gboolean enforce_limits, 
         tx_set_str(&t->group_id, gid);
         t->parcel_n = pok ? pn : 0;
         t->parcel_total = pok ? ptotal : 0;
+        /* fatura escolhida à mão (FATURA-DA-COMPRA.md): só em compra no cartão */
+        if (*card_id) t->invoice = jym(mem(o, "invoice"));
         g_ptr_array_add(s->txs, t);
     }
 
@@ -561,6 +563,7 @@ char *backup_to_json_ext(const AppState *s, const char *app_version, gboolean is
         if (t->goal_id[0]) jks(o, "goalId", t->goal_id);
         if (t->transfer_id[0]) jks(o, "transferId", t->transfer_id);
         if (t->note[0]) jks(o, "note", t->note);
+        if (t->invoice != YM_NONE && t->card_id[0]) jks(o, "invoice", ym_iso(t->invoice, b));
         g_string_append_c(o, '}');
     }
     g_string_append(o, "],\"goals\":[");
