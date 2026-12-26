@@ -181,7 +181,7 @@ Traz para o Linux tudo o que entrou no app Android 1.6.0 e no Finan+ web 1.4.0, 
 
 - **Ler fatura ou boleto, ajustes na tela de conferência:** quando o valor e o vencimento vêm do mesmo código do boleto, o trecho aparece uma vez só ("Valor e vencimento do código do boleto"); a categoria começa em **Outros** (ou Moradia para conta de consumo, ou a sugerida pelo assistente) em vez de Alimentação; na fatura de cartão sem nenhuma compra lançada, o aviso diz "Nenhuma compra deste cartão lançada nesta fatura no Finan+" em vez de "Faltam R$ X em compras".
 
-Novo: o Finan+ lê o **valor** e o **vencimento** de uma fatura em PDF, de uma **linha digitável de boleto** ou de um **Pix copia e cola**, e preenche o lançamento para você conferir. Tudo no computador, sem internet. Detalhes em [FATURAS.md](FATURAS.md). O mesmo foi feito no app Android e no Finan+ web.
+Novo: o Finan+ lê o **valor** e o **vencimento** de uma fatura em PDF, de uma **linha digitável de boleto** ou de um **Pix copia e cola**, e preenche o lançamento para você conferir. Tudo no computador, sem internet. Detalhes em [FATURAS.md](docs/recursos/FATURAS.md). O mesmo foi feito no app Android e no Finan+ web.
 
 - **Onde:** Novo lançamento (despesa) › **Ler fatura ou boleto**, e no cartão › **Ler a fatura deste cartão (PDF)**.
 - **Boleto e Pix:** a linha digitável (bancário, 47 números, e arrecadação, 48) e o Pix copia e cola têm os dígitos verificadores e o CRC conferidos; o valor e o vencimento saem do próprio código. O fator de vencimento considera a virada de 22/02/2025.
@@ -211,7 +211,7 @@ Novo: o Finan+ lê o **valor** e o **vencimento** de uma fatura em PDF, de uma *
 
 **Problema (relatado pelo autor no Android e na web, mesma regra aqui):** a receita fixa "Adiantamento Quinzenal" (todo dia 15) não aparecia em novembro e dezembro no calendário, enquanto uma despesa parcelada aparecia. Causa: toda recorrência só vira lançamento quando o mês chega; as parcelas são criadas de uma vez.
 
-**Agora:** nos meses que ainda não chegaram, as recorrências ativas aparecem como **Previsto** no calendário, na Lista (quando o período chega lá), nas pendências do mês e no saldo previsto ao fim do dia. Clicar num previsto abre a recorrência; mudar ou pausar a recorrência muda os previstos na hora. **Nada é gravado**: o lançamento real continua sendo criado quando o mês chega. Mesma regra do Android 1.4.1 e do Finan+ web 1.3.1. Detalhes em [RECORRENCIAS.md](RECORRENCIAS.md).
+**Agora:** nos meses que ainda não chegaram, as recorrências ativas aparecem como **Previsto** no calendário, na Lista (quando o período chega lá), nas pendências do mês e no saldo previsto ao fim do dia. Clicar num previsto abre a recorrência; mudar ou pausar a recorrência muda os previstos na hora. **Nada é gravado**: o lançamento real continua sendo criado quando o mês chega. Mesma regra do Android 1.4.1 e do Finan+ web 1.3.1. Detalhes em [RECORRENCIAS.md](docs/recursos/RECORRENCIAS.md).
 
 | Arquivo | Mudança |
 |---|---|
@@ -225,7 +225,7 @@ Novo: o Finan+ lê o **valor** e o **vencimento** de uma fatura em PDF, de uma *
 
 O Finan+ para Linux recebe tudo o que chegou ao app Android (1.1.1 a 1.4.0) e ao Finan+ web (1.2.0 e 1.3.0) desde a primeira versão, com as mesmas regras e os mesmos testes. Fica de fora só o que existe apenas no celular: acesso pela rede, gestos de deslizar e widget.
 
-**Calendário de lançamentos** (Lançamentos › Calendário; detalhes em [CALENDARIO.md](CALENDARIO.md)):
+**Calendário de lançamentos** (Lançamentos › Calendário; detalhes em [CALENDARIO.md](docs/recursos/CALENDARIO.md)):
 - O mês em grade (semana começando no domingo), com o saldo de cada dia abreviado ("+5,2 mil", "−120"), pontinhos de receita (verde), despesa (vermelho) e cartão (roxo) e alerta nos dias com conta atrasada ou fatura vencida. Hoje tem contorno; o dia escolhido fica preenchido.
 - Faturas em aberto no dia do vencimento (clicar abre "Pagar fatura"). Compras no cartão aparecem no dia, mas só contam no saldo pela fatura.
 - Totais do mês (Entradas, Saídas, Resultado) e, no dia escolhido: lançamentos, saldo do dia, **saldo previsto ao fim do dia** (de hoje em diante) e botões **Receita** e **Despesa** já com a data.
@@ -233,14 +233,14 @@ O Finan+ para Linux recebe tudo o que chegou ao app Android (1.1.1 a 1.4.0) e ao
 - Setas, **Page Up/Page Down** e "Voltar para hoje" trocam de mês. Calendário à esquerda e o dia à direita; em janelas estreitas, um embaixo do outro.
 - "Ocultar valores": ficam só os pontinhos. Leitor de tela: cada dia é lido como frase ("6 de outubro, terça-feira, 1 lançamento, saldo do dia menos R$ 119,90, em atraso").
 
-**Simulador "E se…?"** (em Relatórios; detalhes e contas em [SIMULADOR.md](SIMULADOR.md)): quatro perguntas — economizar por mês, quanto tempo para comprar algo, mudança na renda e antecipar uma dívida parcelada. Parte da média dos 3 meses completos anteriores (só realizados), que dá para ajustar. **Nada é gravado.** "Transformar em meta" abre o formulário de meta já preenchido.
+**Simulador "E se…?"** (em Relatórios; detalhes e contas em [SIMULADOR.md](docs/recursos/SIMULADOR.md)): quatro perguntas — economizar por mês, quanto tempo para comprar algo, mudança na renda e antecipar uma dívida parcelada. Parte da média dos 3 meses completos anteriores (só realizados), que dá para ajustar. **Nada é gravado.** "Transformar em meta" abre o formulário de meta já preenchido.
 
 **Relatórios renovados:** mesmo ‹ mês › da aba Lançamentos (período compartilhado), botão **PDF** no título, Receitas e Despesas realizadas com comparação justa (mês atual contra os mesmos dias do mês anterior; outro mês contra o anterior inteiro; período livre contra o mesmo tamanho logo antes), cartão "Nada realizado… ainda" com o que falta receber e pagar e o link **Ver no calendário**, e texto no lugar do gráfico de evolução vazio. Saiu o cartão "Este mês × mês anterior".
 
 **Início mais enxuto:**
 - Data no formato "Sábado, 10 de outubro". Embaixo de Receitas e Despesas do mês: "a receber" e "a pagar" (inclui faturas que vencem no mês). A barra de uso das receitas só aparece quando já entrou receita.
 - Saíram os botões Receita, Despesa e Meta do cartão de saldo (os botões do topo e Ctrl+N, Ctrl+Shift+N e Ctrl+M fazem o mesmo).
-- Assistente compacto: as 2 frases mais úteis (regra em [ASSISTENTE.md](ASSISTENTE.md)), a dica principal e um link só.
+- Assistente compacto: as 2 frases mais úteis (regra em [ASSISTENTE.md](docs/recursos/ASSISTENTE.md)), a dica principal e um link só.
 - Seções com um título só; uma conta só ocupa a linha inteira; Limites e Metas só aparecem quando existem, e antes disso o cartão **"Comece por aqui"** tem os atalhos.
 - O cartão "Vencimentos (30 dias)", que só existe no computador, continua, agora com "Ver pendentes".
 - Duas colunas a partir de 720 px: saldo, vencimentos e contas na larga; assistente, limites, metas e "Comece por aqui" na estreita.
@@ -284,7 +284,7 @@ Como foi verificado: os 88 testes passaram; o app foi aberto sob Xvfb (GTK 4.14,
 
 **Problema (relatado pelo autor no Finan+ web, mesma regra aqui):** no dia 8, com R$ 500 de receita e uma única despesa de R$ 200, o assistente avisava "Despesas podem passar das receitas" com R$ 775 previstos. A conta multiplicava aquela compra pelos dias do mês (R$ 200 ÷ 8 × 31), como se ela se repetisse todo dia. O mesmo valia para "Ritmo do limite".
 
-**Regra nova** (`insights_project` em `src/core/assist_insights.c`; detalhes em [ASSISTENTE.md](ASSISTENTE.md)), a mesma do app Android 1.3.0 e do Finan+ web 1.2.1:
+**Regra nova** (`insights_project` em `src/core/assist_insights.c`; detalhes em [ASSISTENTE.md](docs/recursos/ASSISTENTE.md)), a mesma do app Android 1.3.0 e do Finan+ web 1.2.1:
 - **Mínimo de dados:** a projeção só é feita com pelo menos **5 despesas variáveis pagas no mês** ("Ritmo do mês") ou **3 na categoria** ("Ritmo do limite"). Com menos, a dica não aparece.
 - **Gasto pontual:** uma despesa que sozinha passa de **metade** do gasto variável conta uma vez, sem ser multiplicada pelos dias.
 - O "Por quê?" mostra o gasto pontual separado e explica o mínimo de despesas.
@@ -345,7 +345,7 @@ Testado sob Xvfb com um `gtk.css` do usuário que força outras cores e com `GTK
 
 ## 1.1.0 — primeira versão para Linux (03/10/2026)
 
-Versão nativa em **C com GTK 4 e libadwaita**, com todas as funções do app Android 1.1.0 e janela pensada para computador e notebook. A lista completa está em [FUNCIONALIDADES.md](FUNCIONALIDADES.md).
+Versão nativa em **C com GTK 4 e libadwaita**, com todas as funções do app Android 1.1.0 e janela pensada para computador e notebook. A lista completa está em [FUNCIONALIDADES.md](docs/recursos/FUNCIONALIDADES.md).
 
 ### O que foi feito
 
