@@ -322,7 +322,9 @@ static AppState *normalize(JsonNode *root, Dropped *d, gboolean enforce_limits, 
         g_autofree char *name = jstr(mem(a, "name"), 40);
         if (!a || !*name) { dd.accounts++; continue; }
         g_autofree char *id = id_for(&c, mem(a, "id"));
-        g_ptr_array_add(s->accounts, account_new(id, name, jcents(mem(a, "initial"))));
+        Account *acc = account_new(id, name, jcents(mem(a, "initial")));
+        acc->in_total = !jis_false(mem(a, "inTotal"));
+        g_ptr_array_add(s->accounts, acc);
     }
     if (s->accounts->len == 0) {
         g_hash_table_add(c.used, g_strdup(MAIN_ACCOUNT));
@@ -419,8 +421,25 @@ static AppState *normalize(JsonNode *root, Dropped *d, gboolean enforce_limits, 
         g_autofree char *name = jstr(mem(g, "name"), 60);
         if (!g || !*name || target <= 0) { dd.goals++; continue; }
         g_autofree char *id = id_for(&c, mem(g, "id"));
-        g_ptr_array_add(s->goals, goal_new(id, name, target, MAX(0, jcents(mem(g, "saved"))), jdate(mem(g, "deadline")),
-                                           MAX(0, jcents(mem(g, "monthly")))));
+        Goal *goal = goal_new(id, name, target, MAX(0, jcents(mem(g, "saved"))), jdate(mem(g, "deadline")), MAX(0, jcents(mem(g, "monthly"))));
+        g_ptr_array_add(s->goals, goal);
+        /* metas mês a mês (METAS.md): só aparecem quando existem */
+        g_autofree char *gacc = jsafe_id(mem(g, "account"));
+        if (app_account(s, gacc)) tx_set_str(&goal->account, gacc);
+        goal->outside = jis_true(mem(g, "outside"));
+        JsonObject *marks = jobj(mem(g, "marks"));
+        GList *mk = marks ? json_object_get_members(marks) : NULL;
+        int left = 600;
+        for (GList *l = mk; l && left-- > 0; l = l->next) {
+            Ym m;
+            if (ym_parse_iso(l->data, &m)) goal_set_mark(goal, m, MAX(0, jcents(json_object_get_member(marks, l->data))));
+        }
+        g_list_free(mk);
+        JsonArray *closed = jarr(mem(g, "closed"));
+        for (guint k = 0; closed && k < MIN(600u, json_array_get_length(closed)); k++) {
+            Ym m = jym(json_array_get_element(closed, k));
+            if (m != YM_NONE) goal_set_closed(goal, m, TRUE);
+        }
     }
 
     /* limites (a mesma categoria repetida fica com o último valor, na posição original) */
@@ -469,6 +488,20 @@ static AppState *normalize(JsonNode *root, Dropped *d, gboolean enforce_limits, 
         SharedExpense *e = read_shared(&c, jobj(json_array_get_element(sh, i)));
         if (e) g_ptr_array_add(s->shared, e);
         else dd.shared++;
+    }
+
+    /* simulações salvas (Android SIMULADOR.md): a que não fizer sentido é ignorada */
+    JsonArray *sims = jarr(mem(r, "sims"));
+    for (guint i = 0; sims && i < MIN((guint)LIMIT_SIMS, json_array_get_length(sims)); i++) {
+        JsonObject *o = jobj(json_array_get_element(sims, i));
+        if (!o) continue;
+        g_autofree char *name = jstr(mem(o, "name"), 40);
+        Cents per = jcents(mem(o, "per")), target = jcents(mem(o, "target"));
+        int months = jint_in(mem(o, "months"), 1, 600, 0);
+        Day created = jdate(mem(o, "created"));
+        if (!*name || per <= 0 || !months || target <= 0 || created == DAY_NONE) continue;
+        g_autofree char *id = id_for(&c, mem(o, "id"));
+        g_ptr_array_add(s->sims, simulation_new(id, name, MAX(0, jcents(mem(o, "start"))), per, months, target, created, jis_true(mem(o, "buy"))));
     }
 
 #undef ACC_OF
@@ -576,6 +609,22 @@ char *backup_to_json_ext(const AppState *s, const char *app_version, gboolean is
         jkm(o, "saved", g->saved);
         jks(o, "deadline", g->deadline == DAY_NONE ? "" : day_iso(g->deadline, b));
         jkm(o, "monthly", g->monthly);
+        if (g->account[0]) jks(o, "account", g->account);
+        if (g->outside) { jk(o, "outside", TRUE); g_string_append(o, "true"); }
+        if (g->marks->len) {
+            jk(o, "marks", TRUE);
+            for (guint k = 0; k < g->marks->len; k++) {
+                const GoalMark *m = &g_array_index(g->marks, GoalMark, k);
+                char v[32];
+                g_string_append_printf(o, "%s\"%s\":%s", k ? "," : "{", ym_iso(m->ym, b), money_reais_json(m->value, v));
+            }
+            g_string_append_c(o, '}');
+        }
+        if (g->closed->len) {
+            jk(o, "closed", TRUE);
+            for (guint k = 0; k < g->closed->len; k++) g_string_append_printf(o, "%s\"%s\"", k ? "," : "[", ym_iso(g_array_index(g->closed, Ym, k), b));
+            g_string_append_c(o, ']');
+        }
         g_string_append_c(o, '}');
     }
     g_string_append(o, "],\"accounts\":[");
@@ -585,6 +634,7 @@ char *backup_to_json_ext(const AppState *s, const char *app_version, gboolean is
         g_string_append(o, "{\"id\":"); js(o, a->id);
         jks(o, "name", a->name);
         jkm(o, "initial", a->initial);
+        if (!a->in_total) { jk(o, "inTotal", TRUE); g_string_append(o, "false"); }
         g_string_append_c(o, '}');
     }
     g_string_append(o, "],\"cards\":[");
@@ -634,6 +684,22 @@ char *backup_to_json_ext(const AppState *s, const char *app_version, gboolean is
         jk(o, "hiddenFeatures", TRUE);
         g_string_append_c(o, '[');
         for (guint i = 0; i < s->hidden_features->len; i++) { if (i) g_string_append_c(o, ','); js(o, s->hidden_features->pdata[i]); }
+        g_string_append_c(o, ']');
+    }
+    if (s->sims->len > 0) {
+        jk(o, "sims", TRUE);
+        for (guint i = 0; i < s->sims->len; i++) {
+            const Simulation *x = s->sims->pdata[i];
+            g_string_append(o, i ? ",{" : "[{");
+            jk(o, "id", FALSE); js(o, x->id);
+            jks(o, "name", x->name);
+            jkm(o, "start", x->start);
+            jkm(o, "per", x->per);
+            g_string_append_printf(o, ",\"months\":%d", x->months);
+            jkm(o, "target", x->target);
+            jks(o, "created", day_iso(x->created, b));
+            g_string_append_printf(o, ",\"buy\":%s}", x->buy ? "true" : "false");
+        }
         g_string_append_c(o, ']');
     }
     /* só aparece quando há despesas compartilhadas (o Finan+ web ignora o campo), na mesma ordem de chaves do Android */

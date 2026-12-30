@@ -58,6 +58,10 @@ gboolean ops_save_goal(AppState *s, const char *id, const char *name, const char
                        Day deadline, const char *monthly, OpErr *err);
 /* Como ops_save_goal; com [from_account], o que for guardado sai da conta [account_id] (ou volta para ela, ao retirar)
  * num lançamento de reserva para meta, que não conta como despesa nem receita (Android 1.7). */
+/* Completo (METAS.md): [outside] 1 = guardada por fora, 0 = sai da conta, -1 = fica como está. Numa meta nova, [move] é o
+ * valor inicial; o que é guardado sem sair da conta fica anotado no mês. */
+gboolean ops_save_goal_full(AppState *s, const char *id, const char *name, const char *target, const char *move, Day deadline,
+                            const char *monthly, gboolean from_account, const char *account_id, Day today, int outside, OpErr *err);
 gboolean ops_save_goal_ex(AppState *s, const char *id, const char *name, const char *target, const char *move,
                           Day deadline, const char *monthly, gboolean from_account, const char *account_id, Day today, OpErr *err);
 
@@ -67,10 +71,28 @@ gboolean ops_save_transfer(AppState *s, const char *transfer_id, const char *fro
                            Day date, const char *desc, Day today, OpErr *err);
 /* os dois lados de uma transferência (saída e entrada); FALSE se não achar o par */
 gboolean ops_transfer_legs(const AppState *s, const char *transfer_id, Tx **out, Tx **into);
+/* lançamento de reserva: [moved] > 0 sai da conta, < 0 volta para ela. [prefix] NULL = "Meta" ou "Retirada da meta" */
+Tx *goal_tx_new(const char *goal_name, const char *goal_id, Cents moved, const char *account_id, Day date, const char *prefix);
 void ops_delete_goal(AppState *s, const char *id, Day today);
 Cents ops_goal_from_accounts(const AppState *s, const char *id);
 
 gboolean ops_save_account(AppState *s, const char *id, const char *name, const char *initial, OpErr *err);
+/* com a opção "Contar no Saldo atual" (SALDO-ISOLADO.md); pelo menos uma conta precisa contar */
+gboolean ops_save_account_ex(AppState *s, const char *id, const char *name, const char *initial, gboolean in_total, OpErr *err);
+
+/* Simulações salvas (SIMULADOR.md): [id] NULL = nova. Não mexe em saldo, metas nem lançamentos. */
+gboolean ops_save_simulation(AppState *s, const char *id, const char *name, Cents start, Cents per, int months, Cents target,
+                             gboolean buy, Day today, OpErr *err);
+/* nome automático ("Guardar R$ … por mês" ou "Compra") (g_free) */
+char *simulation_auto_name(Cents per, gboolean buy);
+void ops_delete_simulation(AppState *s, const char *id);
+
+/* Antecipar parcelas do cartão (ANTECIPAR.md). Parcelas da compra [id] em faturas depois da aberta, em ordem: Tx* do estado. */
+GPtrArray *ops_future_parcels(const AppState *s, const char *id, Day today);
+/* As [count] últimas vão para hoje (fatura aberta); o desconto vira estorno. Com [pay_now], o valor sai da conta na hora. */
+gboolean ops_anticipate_parcels(AppState *s, const char *id, int count, const char *discount, Day today, gboolean pay_now,
+                                const char *account_id, OpErr *err);
+#define ANTICIPATED "Antecipada · "
 /* com check_only, só verifica se pode excluir */
 gboolean ops_delete_account(AppState *s, const char *id, gboolean check_only, OpErr *err);
 

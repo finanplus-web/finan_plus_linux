@@ -68,6 +68,14 @@ const Invoice *card_status_current(const CardStatus *st);
 /* ---- saldos ---- */
 Cents account_balance(const AppState *s, const Account *a);
 Cents current_balance(const AppState *s);
+/* O estado como o Início o soma (SALDO-ISOLADO.md): sem as contas isoladas (in_total desligado) e sem os lançamentos e
+ * recorrências delas fora do cartão. Pagamentos de fatura feitos por elas ficam, para a fatura não parecer em aberto, e as
+ * reservas para metas também, para o mês não parecer por guardar. Metas que saem de uma conta isolada não entram.
+ * Só para leitura: aponta para os itens de [s], que precisa existir enquanto ela for usada. app_state_free no fim. */
+AppState *home_view(const AppState *s);
+/* soma do saldo das contas isoladas, e quantas são */
+Cents isolated_balance(const AppState *s, int *count);
+/* pendências, faturas e recorrências até [until], sem descontar as metas: as telas usam forecast_at (goals.h) */
 Cents future_balance(const AppState *s, Day until, Day today);
 /* Saldo das contas no fim do dia [d], só com o que já foi pago ou recebido até lá (mesma regra de
  * current_balance: compras no cartão não contam; o pagamento da fatura, sim). Gráficos de evolução. */
@@ -96,6 +104,12 @@ void split_installments(Cents total, int n, Cents *out);
 
 /* ---- metas ---- */
 GoalPlan goal_plan(const Goal *g, Day today);
+/* sabendo o que já foi guardado neste mês: depois de guardar, a conta recomeça no mês que vem */
+GoalPlan goal_plan_in(const AppState *s, const Goal *g, Day today);
+/* [now] = quanto ainda vai ser guardado neste mês */
+GoalPlan goal_plan_now(const Goal *g, Day today, Cents now);
+/* reservas no período: o que saiu das contas para metas menos o que voltou */
+Cents goals_net(const AppState *s, Day from, Day to);
 
 /* ---- resumos ---- */
 /* só lançamentos realizados que não são pagamento de fatura */

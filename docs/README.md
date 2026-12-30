@@ -11,6 +11,9 @@
 - [Recorrências](recursos/RECORRENCIAS.md)
 - [Faturas e boletos](recursos/FATURAS.md)
 - [Simulador "E se…?"](recursos/SIMULADOR.md)
+- [Metas mês a mês](recursos/METAS.md)
+- [Antecipar parcelas do cartão](recursos/ANTECIPAR.md)
+- [Conta fora do Saldo atual](recursos/SALDO-ISOLADO.md)
 
 ## Visual
 

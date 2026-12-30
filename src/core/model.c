@@ -5,7 +5,7 @@
 #include <string.h>
 
 const int AUTOLOCK_OPTIONS[5] = {0, 1, 5, 15, 30};
-const char *const DEFAULT_EXPENSE[7] = {"Alimentação", "Transporte", "Moradia", "Saúde", "Lazer", "Educação", "Outros"};
+const char *const DEFAULT_EXPENSE[8] = {"Alimentação", "Transporte", "Moradia", "Saúde", "Lazer", "Educação", "Dívidas", "Outros"};
 const char *const DEFAULT_INCOME[4] = {"Salário", "Extra", "Investimentos", "Outros"};
 
 const char *kind_json(Kind k) { return k == KIND_INCOME ? "income" : "expense"; }
@@ -97,7 +97,7 @@ void tx_free(Tx *t) {
 
 Account *account_new(const char *id, const char *name, Cents initial) {
     Account *a = g_new0(Account, 1);
-    a->id = dup0(id); a->name = dup0(name); a->initial = initial;
+    a->id = dup0(id); a->name = dup0(name); a->initial = initial; a->in_total = TRUE;
     return a;
 }
 void account_free(Account *a) { if (!a) return; g_free(a->id); g_free(a->name); g_free(a); }
@@ -112,9 +112,64 @@ void card_free(Card *c) { if (!c) return; g_free(c->id); g_free(c->name); g_free
 Goal *goal_new(const char *id, const char *name, Cents target, Cents saved, Day deadline, Cents monthly) {
     Goal *g = g_new0(Goal, 1);
     g->id = dup0(id); g->name = dup0(name); g->target = target; g->saved = saved; g->deadline = deadline; g->monthly = monthly;
+    g->account = dup0(NULL);
+    g->marks = g_array_new(FALSE, FALSE, sizeof(GoalMark));
+    g->closed = g_array_new(FALSE, FALSE, sizeof(Ym));
     return g;
 }
-void goal_free(Goal *g) { if (!g) return; g_free(g->id); g_free(g->name); g_free(g); }
+
+Goal *goal_copy(const Goal *o) {
+    Goal *g = goal_new(o->id, o->name, o->target, o->saved, o->deadline, o->monthly);
+    tx_set_str(&g->account, o->account);
+    g->outside = o->outside;
+    g_array_append_vals(g->marks, o->marks->data, o->marks->len);
+    g_array_append_vals(g->closed, o->closed->data, o->closed->len);
+    return g;
+}
+
+void goal_free(Goal *g) {
+    if (!g) return;
+    g_free(g->id); g_free(g->name); g_free(g->account);
+    g_array_unref(g->marks);
+    g_array_unref(g->closed);
+    g_free(g);
+}
+
+Cents goal_mark(const Goal *g, Ym ym) {
+    for (guint i = 0; i < g->marks->len; i++) if (g_array_index(g->marks, GoalMark, i).ym == ym) return g_array_index(g->marks, GoalMark, i).value;
+    return 0;
+}
+
+void goal_set_mark(Goal *g, Ym ym, Cents value) {
+    guint i = 0;
+    while (i < g->marks->len && g_array_index(g->marks, GoalMark, i).ym < ym) i++;
+    gboolean has = i < g->marks->len && g_array_index(g->marks, GoalMark, i).ym == ym;
+    if (value <= 0) { if (has) g_array_remove_index(g->marks, i); return; }
+    if (has) { g_array_index(g->marks, GoalMark, i).value = value; return; }
+    GoalMark m = {ym, value};
+    g_array_insert_val(g->marks, i, m);
+}
+
+gboolean goal_closed(const Goal *g, Ym ym) {
+    for (guint i = 0; i < g->closed->len; i++) if (g_array_index(g->closed, Ym, i) == ym) return TRUE;
+    return FALSE;
+}
+
+void goal_set_closed(Goal *g, Ym ym, gboolean closed) {
+    guint i = 0;
+    while (i < g->closed->len && g_array_index(g->closed, Ym, i) < ym) i++;
+    gboolean has = i < g->closed->len && g_array_index(g->closed, Ym, i) == ym;
+    if (has && !closed) g_array_remove_index(g->closed, i);
+    else if (!has && closed) g_array_insert_val(g->closed, i, ym);
+}
+
+Simulation *simulation_new(const char *id, const char *name, Cents start, Cents per, int months, Cents target, Day created, gboolean buy) {
+    Simulation *x = g_new0(Simulation, 1);
+    x->id = dup0(id); x->name = dup0(name); x->start = start; x->per = per; x->months = months; x->target = target;
+    x->created = created; x->buy = buy;
+    return x;
+}
+void simulation_free(Simulation *x) { if (!x) return; g_free(x->id); g_free(x->name); g_free(x); }
 
 Recurring *recurring_new(const char *id, Kind kind, const char *desc, Cents value, const char *category,
                          const char *account_id, const char *card_id, int day, gboolean active, Day start, Ym last) {
@@ -149,6 +204,7 @@ AppState *app_state_new_empty(void) {
     s->theme = THEME_AUTO;
     s->shared = g_ptr_array_new_with_free_func((GDestroyNotify)shared_expense_free);
     s->hidden_features = g_ptr_array_new_with_free_func(g_free);
+    s->sims = g_ptr_array_new_with_free_func((GDestroyNotify)simulation_free);
     return s;
 }
 
@@ -225,12 +281,13 @@ AppState *app_state_copy(const AppState *o) {
     AppState *s = app_state_new_empty();
     for (guint i = 0; i < o->txs->len; i++) g_ptr_array_add(s->txs, tx_copy(o->txs->pdata[i]));
     for (guint i = 0; i < o->goals->len; i++) {
-        Goal *g = o->goals->pdata[i];
-        g_ptr_array_add(s->goals, goal_new(g->id, g->name, g->target, g->saved, g->deadline, g->monthly));
+        g_ptr_array_add(s->goals, goal_copy(o->goals->pdata[i]));
     }
     for (guint i = 0; i < o->accounts->len; i++) {
         Account *a = o->accounts->pdata[i];
-        g_ptr_array_add(s->accounts, account_new(a->id, a->name, a->initial));
+        Account *n = account_new(a->id, a->name, a->initial);
+        n->in_total = a->in_total;
+        g_ptr_array_add(s->accounts, n);
     }
     for (guint i = 0; i < o->cards->len; i++) {
         Card *c = o->cards->pdata[i];
@@ -252,6 +309,10 @@ AppState *app_state_copy(const AppState *o) {
     s->theme = o->theme;
     for (guint i = 0; i < o->shared->len; i++) g_ptr_array_add(s->shared, shared_expense_copy(o->shared->pdata[i]));
     for (guint i = 0; i < o->hidden_features->len; i++) g_ptr_array_add(s->hidden_features, g_strdup(o->hidden_features->pdata[i]));
+    for (guint i = 0; i < o->sims->len; i++) {
+        const Simulation *x = o->sims->pdata[i];
+        g_ptr_array_add(s->sims, simulation_new(x->id, x->name, x->start, x->per, x->months, x->target, x->created, x->buy));
+    }
     return s;
 }
 
@@ -267,6 +328,7 @@ void app_state_free(AppState *s) {
     g_ptr_array_unref(s->limits);
     g_ptr_array_unref(s->hidden_features);
     g_ptr_array_unref(s->shared);
+    g_ptr_array_unref(s->sims);
     g_free(s);
 }
 
@@ -283,6 +345,8 @@ Card *app_card(const AppState *s, const char *id) { FIND_BY_ID(s->cards, Card) }
 Tx *app_tx(const AppState *s, const char *id) { FIND_BY_ID(s->txs, Tx) }
 Goal *app_goal(const AppState *s, const char *id) { FIND_BY_ID(s->goals, Goal) }
 Recurring *app_recurring(const AppState *s, const char *id) { FIND_BY_ID(s->recurring, Recurring) }
+
+Simulation *app_simulation(const AppState *s, const char *id) { FIND_BY_ID(s->sims, Simulation) }
 
 gboolean app_limit(const AppState *s, const char *cat, Cents *out) {
     for (guint i = 0; i < s->limits->len; i++) {
@@ -339,7 +403,7 @@ gboolean str_same_ci(const char *a, const char *b) {
 /* ------------------------------------------------------------------ limites */
 
 AppCounts app_counts(const AppState *s) {
-    AppCounts c = {s->txs->len, s->accounts->len, s->cards->len, s->recurring->len, s->goals->len, {s->cats[0]->len, s->cats[1]->len}};
+    AppCounts c = {s->txs->len, s->accounts->len, s->cards->len, s->recurring->len, s->goals->len, {s->cats[0]->len, s->cats[1]->len}, s->sims->len};
     return c;
 }
 
@@ -350,6 +414,7 @@ const char *app_growth_error(AppCounts a, AppCounts b) {
     if (GREW(cards, LIMIT_CARDS)) return "Limite de 100 cartões atingido.";
     if (GREW(recurring, LIMIT_RECURRING)) return "Limite de 1.000 recorrências atingido.";
     if (GREW(goals, LIMIT_GOALS)) return "Limite de 1.000 metas atingido.";
+    if (GREW(sims, LIMIT_SIMS)) return "Limite de 200 simulações salvas atingido.";
     if (GREW(cats[0], LIMIT_CATEGORIES) || GREW(cats[1], LIMIT_CATEGORIES)) return "Limite de 500 categorias atingido.";
 #undef GREW
     return NULL;
@@ -371,6 +436,10 @@ gboolean app_money_fits(const AppState *s, Cents minus, Cents plus) {
     for (guint i = 0; i < s->goals->len; i++) {
         Goal *g = s->goals->pdata[i];
         if (!add_abs(&t, g->target) || !add_abs(&t, g->saved) || !add_abs(&t, g->monthly)) return FALSE;
+    }
+    for (guint i = 0; i < s->sims->len; i++) {
+        const Simulation *x = s->sims->pdata[i];
+        if (!add_abs(&t, x->target) || !add_abs(&t, x->per) || !add_abs(&t, x->start)) return FALSE;
     }
     for (guint i = 0; i < s->recurring->len; i++) if (!add_abs(&t, ((Recurring *)s->recurring->pdata[i])->value)) return FALSE;
     for (guint i = 0; i < s->limits->len; i++) if (!add_abs(&t, ((Limit *)s->limits->pdata[i])->value)) return FALSE;

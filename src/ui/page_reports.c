@@ -13,6 +13,7 @@
 #include "pdf.h"
 #include "theme.h"
 #include "widgets.h"
+#include "core/goals.h"
 #include "core/finance.h"
 #include "core/report.h"
 #include "core/period.h"
@@ -415,6 +416,14 @@ static GtkWidget *flow_card(Flow fl) {
         flow_legend(c, &tmp, out_names, MAX(fl.income, fl.expense));
     }
     if (fl.expense > fl.income) w_add(c, w_label_wrap("As despesas passaram o valor recebido neste período.", "fin-late caption"));
+    Cents goals = goals_net(APP->state, f->from, f->to);
+    if (goals != 0) {
+        g_autofree char *gv = app_money(goals < 0 ? -goals : goals);
+        GtkWidget *gs = w_stat("flag", "gold", goals > 0 ? "Guardado em metas" : "Retirado das metas", gv,
+                               goals > 0 ? "Saiu da conta, mas não conta como despesa" : "Voltou para a conta, mas não conta como receita");
+        gtk_widget_set_margin_top(gs, 6);
+        w_add(c, gs);
+    }
     w_add(c, w_label_wrap("Considera apenas lançamentos pagos ou recebidos; não associa uma entrada a uma despesa específica.", "fin-muted caption"));
     return c;
 }

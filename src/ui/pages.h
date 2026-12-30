@@ -56,8 +56,19 @@ void editor_goal(const char *id);
 /* transferência entre contas; NULL = nova */
 void editor_transfer(const char *transfer_id);
 /* meta nova já preenchida (vinda do simulador "E se…?"); valores 0/NULL ficam em branco */
-void editor_goal_pre(const char *id, const char *name, Cents target, Cents monthly);
-/* simulador "E se…?" (nada é gravado) */
+void editor_goal_pre(const char *id, const char *name, Cents target, Cents monthly, Cents start);
+/* metas mês a mês (METAS.md): a janela da meta, com os meses para marcar */
+void goal_sheet(const char *id);
+void goal_sheet_refresh(void);
+/* "termina em agosto de 2027", "meta atingida"… (g_free) */
+char *goal_end_text(const Goal *g);
+/* o que falta guardar neste mês, com o botão de cada meta; NULL se nenhuma tem valor por mês */
+GtkWidget *goals_month_block(void);
+/* o lançamento de uma reserva para meta: abrir a meta ou excluir */
+void goal_move_sheet(const char *tx_id);
+/* linha de escolha com bolinha num AdwPreferencesGroup; [first] = a primeira do conjunto (ou NULL). Devolve o GtkCheckButton */
+GtkWidget *row_choice(GtkWidget *group, GtkWidget *first, const char *title, const char *sub, gboolean active);
+/* simulador "E se…?" (só as simulações salvas são gravadas) */
 void simulator_open(void);
 /* barra ‹ mês › com "Período e filtros" (o mesmo período de Lançamentos e Relatórios) */
 GtkWidget *period_bar_new(void);

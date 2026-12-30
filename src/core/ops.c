@@ -4,6 +4,8 @@
 #include "ops.h"
 #include "debts.h"
 #include "finance.h"
+#include "goals.h"
+#include "assist.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -254,7 +256,14 @@ void ops_delete_tx(AppState *s, const char *id, gboolean with_later) {
         Tx *o = s->txs->pdata[i];
         gboolean kill = o == t || (transfer[0] && strcmp(o->transfer_id, transfer) == 0)
             || (with_later && group[0] && strcmp(o->group_id, group) == 0 && o->date >= date);
-        if (kill) g_ptr_array_remove_index(s->txs, i);
+        if (!kill) continue;
+        /* excluir uma reserva desfaz o valor na meta (guardado diminui, retirada volta) e reabre o mês */
+        Goal *g = o->goal_id[0] ? app_goal(s, o->goal_id) : NULL;
+        if (g) {
+            g->saved = MAX(0, o->kind == KIND_EXPENSE ? g->saved - o->value : g->saved + o->value);
+            goal_set_closed(g, day_ym(o->date), FALSE);
+        }
+        g_ptr_array_remove_index(s->txs, i);
     }
 }
 
@@ -285,6 +294,20 @@ gboolean ops_save_goal(AppState *s, const char *id, const char *name, const char
 
 gboolean ops_save_goal_ex(AppState *s, const char *id, const char *name, const char *target, const char *move,
                           Day deadline, const char *monthly, gboolean from_account, const char *account_id, Day today, OpErr *err) {
+    return ops_save_goal_full(s, id, name, target, move, deadline, monthly, from_account, account_id, today, -1, err);
+}
+
+Tx *goal_tx_new(const char *goal_name, const char *goal_id, Cents moved, const char *account_id, Day date, const char *prefix) {
+    g_autofree char *nid = ids_new();
+    g_autofree char *full = g_strdup_printf("%s › %s", prefix ? prefix : moved > 0 ? "Meta" : "Retirada da meta", goal_name);
+    g_autofree char *desc = str_clean(full, 200);
+    Tx *t = tx_new(nid, moved > 0 ? KIND_EXPENSE : KIND_INCOME, ABS(moved), date, desc, GOAL_CAT, TRUE, account_id, "");
+    tx_set_str(&t->goal_id, goal_id);
+    return t;
+}
+
+gboolean ops_save_goal_full(AppState *s, const char *id, const char *name, const char *target, const char *move, Day deadline,
+                            const char *monthly, gboolean from_account, const char *account_id, Day today, int outside, OpErr *err) {
     g_autofree char *n = str_clean(name, 60);
     Cents t = 0, m = 0, mv = 0;
     gboolean t_ok = money_parse(target, &t);
@@ -293,33 +316,52 @@ gboolean ops_save_goal_ex(AppState *s, const char *id, const char *name, const c
     if (!t_ok || t <= 0) return fail(err, REVISE, "Informe um valor de meta maior que zero. Ex.: 1500,50");
     if (!m_ok || m < 0) return fail(err, REVISE, "Contribuição mensal inválida.");
     if (!blank(move) && !money_parse(move, &mv)) return fail(err, REVISE, "Valor a guardar inválido.");
+    /* conta escolhida na meta: só quando quem chama disse onde ela é guardada */
+    const char *keep = outside == 0 && account_id && app_account(s, account_id) ? account_id : "";
     if (!id) {
+        if (mv < 0) return fail(err, REVISE, "Valor a guardar inválido.");
+        if (mv > t) return fail(err, REVISE, "O valor para começar é maior do que a meta.");
         AppCounts after = app_counts(s); after.goals++;
         if (!room(s, after, err) || !money_room(s, 0, t + m, err)) return FALSE;
         g_autofree char *nid = ids_new();
-        g_ptr_array_add(s->goals, goal_new(nid, n, t, 0, deadline, m));
+        Goal *g = goal_new(nid, n, t, 0, deadline, m);
+        tx_set_str(&g->account, keep);
+        g->outside = outside == 1;
+        g_ptr_array_add(s->goals, g);
+        if (mv > 0 && today != DAY_NONE && !goal_month_save(s, nid, day_ym(today), mv, today, FALSE, err)) {
+            g_ptr_array_remove(s->goals, g);
+            return FALSE;
+        }
         return TRUE;
     }
     Goal *g = app_goal(s, id);
     if (!g) return TRUE;
     Cents saved = MAX(0, g->saved + mv);
     if (saved > MONEY_MAX_ABS) return fail(err, "Limite financeiro excedido", "O valor guardado excede o limite seguro.");
-    if (!money_room(s, g->target + g->saved + g->monthly, t + saved + m, err)) return FALSE;
+    /* o que mudou de fato (uma retirada maior que o guardado para no zero) */
+    Cents moved = saved - g->saved;
+    gboolean tx = from_account && moved != 0 && today != DAY_NONE;
+    if (!money_room(s, g->target + g->saved + g->monthly, t + saved + m + (tx ? ABS(moved) : 0), err)) return FALSE;
+    if (tx) {
+        AppCounts after = app_counts(s); after.txs++;
+        if (!room(s, after, err)) return FALSE;
+    }
     tx_set_str(&g->name, n);
     g->target = t;
     g->deadline = deadline;
     g->monthly = m;
-    /* o que mudou de fato (uma retirada maior que o guardado para no zero) */
-    Cents moved = saved - g->saved;
     g->saved = saved;
-    if (!from_account || moved == 0 || today == DAY_NONE) return TRUE;
-    const char *acc = app_account(s, account_id) ? account_id : ((Account *)s->accounts->pdata[0])->id;
-    g_autofree char *nid = ids_new();
-    g_autofree char *full = g_strdup_printf("%s › %s", moved > 0 ? "Meta" : "Retirada da meta", g->name);
-    g_autofree char *desc = str_clean(full, 200);
-    Tx *gt = tx_new(nid, moved > 0 ? KIND_EXPENSE : KIND_INCOME, ABS(moved), today, desc, GOAL_CAT, TRUE, acc, "");
-    tx_set_str(&gt->goal_id, g->id);
-    g_ptr_array_add(s->txs, gt);
+    if (outside >= 0) {
+        g->outside = outside == 1;
+        if (*keep) tx_set_str(&g->account, keep);
+    }
+    if (tx) {
+        const char *acc = account_id && app_account(s, account_id) ? account_id : ((Account *)s->accounts->pdata[0])->id;
+        g_ptr_array_add(s->txs, goal_tx_new(g->name, g->id, moved, acc, today, NULL));
+    } else if (moved != 0 && today != DAY_NONE) {
+        /* guardado sem sair da conta: fica anotado no mês, para a tela da meta saber que ele foi feito */
+        goal_set_mark(g, day_ym(today), MAX(0, goal_mark(g, day_ym(today)) + moved));
+    }
     return TRUE;
 }
 
@@ -397,12 +439,7 @@ void ops_delete_goal(AppState *s, const char *id, Day today) {
             if (strcmp(t->goal_id, id) == 0 && t->kind == KIND_EXPENSE && (last == DAY_NONE || t->date > last)) { last = t->date; acc = t->account_id; }
         }
         if (!acc || !app_account(s, acc)) acc = ((Account *)s->accounts->pdata[0])->id;
-        g_autofree char *nid = ids_new();
-        g_autofree char *full = g_strdup_printf("Meta excluída › %s", g->name);
-        g_autofree char *desc = str_clean(full, 200);
-        Tx *t = tx_new(nid, KIND_INCOME, back, today, desc, GOAL_CAT, TRUE, acc, "");
-        tx_set_str(&t->goal_id, id);
-        g_ptr_array_add(s->txs, t);
+        g_ptr_array_add(s->txs, goal_tx_new(g->name, id, -back, acc, today, "Meta excluída"));
     }
     g_ptr_array_remove(s->goals, g);
 }
@@ -410,21 +447,36 @@ void ops_delete_goal(AppState *s, const char *id, Day today) {
 /* ------------------------------------------------------------------ contas */
 
 gboolean ops_save_account(AppState *s, const char *id, const char *name, const char *initial, OpErr *err) {
+    const Account *a = app_account(s, id);
+    return ops_save_account_ex(s, id, name, initial, a ? a->in_total : TRUE, err);
+}
+
+gboolean ops_save_account_ex(AppState *s, const char *id, const char *name, const char *initial, gboolean in_total, OpErr *err) {
     g_autofree char *n = str_clean(name, 40);
     Cents ini = 0;
     gboolean ok = blank(initial) ? TRUE : money_parse(initial, &ini);
     if (!*n) return fail(err, REVISE, "Informe o nome da conta.");
     if (!ok) return fail(err, REVISE, "Saldo inicial inválido. Ex.: 1.250,00 ou -300");
+    if (!in_total) {
+        gboolean other = FALSE;
+        for (guint i = 0; i < s->accounts->len; i++) {
+            const Account *o = s->accounts->pdata[i];
+            if (o->in_total && g_strcmp0(o->id, id) != 0) other = TRUE;
+        }
+        if (!other) return fail(err, "Saldo atual", "Deixe pelo menos uma conta contando no Saldo atual.");
+    }
     if (!id) {
         AppCounts after = app_counts(s); after.accounts++;
         if (!room(s, after, err) || !money_room(s, 0, ABS(ini), err)) return FALSE;
         g_autofree char *nid = ids_new();
-        g_ptr_array_add(s->accounts, account_new(nid, n, ini));
+        Account *na = account_new(nid, n, ini);
+        na->in_total = in_total;
+        g_ptr_array_add(s->accounts, na);
         return TRUE;
     }
     Account *a = app_account(s, id);
     if (a && !money_room(s, ABS(a->initial), ABS(ini), err)) return FALSE;
-    if (a) { tx_set_str(&a->name, n); a->initial = ini; }
+    if (a) { tx_set_str(&a->name, n); a->initial = ini; a->in_total = in_total; }
     return TRUE;
 }
 
@@ -451,6 +503,113 @@ gboolean ops_delete_account(AppState *s, const char *id, gboolean check_only, Op
     for (guint i = 0; i < s->recurring->len; i++) {
         Recurring *r = s->recurring->pdata[i];
         if (strcmp(r->account_id, id) == 0) tx_set_str(&r->account_id, first);
+    }
+    for (guint i = 0; i < s->goals->len; i++) {
+        Goal *g = s->goals->pdata[i];
+        if (strcmp(g->account, id) == 0) tx_set_str(&g->account, "");
+    }
+    /* a conta que sobrou era a isolada: ela volta a contar, senão o Saldo atual ficaria sem nenhuma */
+    gboolean any = FALSE;
+    for (guint i = 0; i < s->accounts->len; i++) any |= ((Account *)s->accounts->pdata[i])->in_total;
+    if (!any) ((Account *)s->accounts->pdata[0])->in_total = TRUE;
+    return TRUE;
+}
+
+/* ------------------------------------------------------------------ simulações salvas */
+
+char *simulation_auto_name(Cents per, gboolean buy) {
+    if (buy) return g_strdup("Compra");
+    char b[32];
+    return g_strdup_printf("Guardar %s por mês", money_format(per, b));
+}
+
+gboolean ops_save_simulation(AppState *s, const char *id, const char *name, Cents start, Cents per, int months, Cents target,
+                             gboolean buy, Day today, OpErr *err) {
+    if (per <= 0 || months < 1 || months > 600 || target <= 0 || start < 0) return fail(err, REVISE, "Complete a simulação antes de salvar.");
+    g_autofree char *n = str_clean(name, 40);
+    if (!*n) { g_free(n); n = simulation_auto_name(per, buy); }
+    Simulation *old = app_simulation(s, id);
+    if (!money_room(s, old ? old->start + old->per + old->target : 0, start + per + target, err)) return FALSE;
+    if (old) {
+        tx_set_str(&old->name, n);
+        old->start = start; old->per = per; old->months = months; old->target = target; old->created = today; old->buy = buy;
+        return TRUE;
+    }
+    AppCounts after = app_counts(s); after.sims++;
+    if (!room(s, after, err)) return FALSE;
+    g_autofree char *nid = ids_new();
+    g_ptr_array_insert(s->sims, 0, simulation_new(nid, n, start, per, months, target, today, buy));
+    return TRUE;
+}
+
+void ops_delete_simulation(AppState *s, const char *id) {
+    Simulation *x = app_simulation(s, id);
+    if (x) g_ptr_array_remove(s->sims, x);
+}
+
+/* ------------------------------------------------------------------ antecipar parcelas (ANTECIPAR.md) */
+
+static gint cmp_parcel(gconstpointer a, gconstpointer b) {
+    const Tx *x = *(Tx *const *)a, *y = *(Tx *const *)b;
+    return x->date != y->date ? (x->date < y->date ? -1 : 1) : x->parcel_n - y->parcel_n;
+}
+
+GPtrArray *ops_future_parcels(const AppState *s, const char *id, Day today) {
+    GPtrArray *out = g_ptr_array_new();
+    const Tx *t = app_tx(s, id);
+    if (!t || !t->group_id[0] || !tx_is_card(t) || t->value <= 0) return out;
+    const Card *c = app_card(s, t->card_id);
+    if (!c) return out;
+    Ym open = invoice_ym(c, today);
+    for (guint i = 0; i < s->txs->len; i++) {
+        Tx *o = s->txs->pdata[i];
+        if (strcmp(o->group_id, t->group_id) == 0 && strcmp(o->card_id, t->card_id) == 0 && o->value > 0 && tx_invoice_ym(c, o) > open) g_ptr_array_add(out, o);
+    }
+    g_ptr_array_sort(out, cmp_parcel);
+    return out;
+}
+
+gboolean ops_anticipate_parcels(AppState *s, const char *id, int count, const char *discount, Day today, gboolean pay_now,
+                                const char *account_id, OpErr *err) {
+    static const char *const T = "Antecipar parcelas", *const D = "Desconto inválido";
+    g_autoptr(GPtrArray) f = ops_future_parcels(s, id, today);
+    if (!f->len) return fail(err, T, "Esta compra não tem parcelas em faturas futuras para antecipar.");
+    if (count < 1 || count > (int)f->len) return fail(err, T, "Escolha de 1 a %u parcelas.", f->len);
+    Cents sum = 0, off = 0;
+    for (guint i = f->len - (guint)count; i < f->len; i++) sum += ((Tx *)f->pdata[i])->value;
+    char b[32];
+    if (!blank(discount) && !money_parse(discount, &off)) return fail(err, D, "Informe o desconto em reais. Ex.: 12,34");
+    if (off < 0) return fail(err, D, "O desconto não pode ser negativo.");
+    if (off >= sum) return fail(err, D, "O desconto precisa ser menor que o valor das parcelas antecipadas (%s).", money_format(sum, b));
+    AppCounts after = app_counts(s);
+    after.txs += (off > 0) + (pay_now ? 1 : 0);
+    if (!room(s, after, err) || !money_room(s, 0, off + (pay_now ? sum - off : 0), err)) return FALSE;
+    const Tx *first = f->pdata[f->len - (guint)count];
+    g_autofree char *raw = text_clean_parcel(first->desc);
+    const char *name = g_strstrip(raw);
+    /* antecipada antes: o nome da compra continua sendo o dela */
+    if (g_str_has_prefix(name, ANTICIPATED)) name += strlen(ANTICIPATED);
+    const char *own = app_account(s, first->account_id) ? first->account_id : ((Account *)s->accounts->pdata[0])->id;
+    if (off > 0) {
+        g_autofree char *nid = ids_new(), *full = g_strdup_printf("Desconto da antecipação · %s", name), *desc = str_clean(full, 200);
+        g_ptr_array_add(s->txs, tx_new(nid, KIND_EXPENSE, -off, today, desc, first->category, TRUE, first->account_id, first->card_id));
+    }
+    if (pay_now) {
+        g_autofree char *nid = ids_new(), *full = g_strdup_printf("Antecipação · %s", name), *desc = str_clean(full, 200);
+        Tx *p = tx_new(nid, KIND_EXPENSE, sum - off, today, desc, CARD_PAYMENT_CAT, TRUE,
+                       account_id && app_account(s, account_id) ? account_id : own, "");
+        tx_set_str(&p->card_payment, first->card_id);
+        g_ptr_array_add(s->txs, p);
+    }
+    for (guint i = f->len - (guint)count; i < f->len; i++) {
+        Tx *t = f->pdata[i];
+        t->date = today;
+        t->scheduled_date = DAY_NONE;
+        t->invoice = YM_NONE;
+        if (g_str_has_prefix(t->desc, ANTICIPATED)) continue;
+        /* o sufixo da parcela continua no fim: o agrupamento das parcelas depende dele */
+        g_autofree char *full = g_strconcat(ANTICIPATED, t->desc, NULL), *desc = str_clean(full, 200);
+        tx_set_str(&t->desc, desc);
     }
     return TRUE;
 }

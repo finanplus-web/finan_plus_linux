@@ -13,6 +13,7 @@
 #include "core/features.h"
 #include "ground.h"
 #include "widgets.h"
+#include "core/goals.h"
 #include "core/finance.h"
 #include "core/period.h"
 #include <string.h>
@@ -412,6 +413,14 @@ static void build_totals(void) {
     Flow f = flow_of(M.items);
     Pending p = period_pending(M.items);
     Cents bal = flow_balance(f), forecast = bal + p.to_receive - p.to_pay;
+    /* mês inteiro, sem filtros: o previsto também desconta o que já foi e o que falta ir para as metas */
+    Ym ym = YM_NONE;
+    Cents saved = 0, planned = 0;
+    if (fl->kind < 0 && fl->paid < 0 && !*fl->query && period_full_month(fl->from, fl->to, &ym) && feature_visible(APP->state, FEATURE_GOALS)) {
+        saved = goals_net(APP->state, fl->from, fl->to);
+        planned = goals_planned(APP->state, ym, APP->today);
+        forecast -= saved + planned;
+    }
     GtkWidget *top = w_vbox(0);
     gtk_widget_add_css_class(top, "fin-over");
     gtk_accessible_update_property(GTK_ACCESSIBLE(top), GTK_ACCESSIBLE_PROPERTY_LABEL, "Resumo do período", -1);
@@ -426,9 +435,9 @@ static void build_totals(void) {
         gtk_widget_set_tooltip_text(giant, note);
     }
     w_add(top, giant);
-    if (p.to_receive > 0 || p.to_pay > 0) {
+    if (p.to_receive > 0 || p.to_pay > 0 || planned > 0) {
         g_autofree char *fv = app_money(forecast);
-        w_add(top, w_sub_value("Previsto com as pendências:", fv));
+        w_add(top, w_sub_value(planned > 0 || saved > 0 ? "Previsto com as pendências e as metas:" : "Previsto com as pendências:", fv));
     }
     GtkWidget *row = w_hbox(10);
     gtk_box_set_homogeneous(GTK_BOX(row), TRUE);
@@ -439,6 +448,14 @@ static void build_totals(void) {
     w_add(row, w_stat("arrow-upward", "green", "Receitas", vi, si));
     w_add(row, w_stat("arrow-downward", "red", "Despesas", ve, se));
     w_add(top, row);
+    if (saved > 0 || planned > 0) {
+        g_autofree char *vs = app_money(planned > 0 ? planned : saved), *vg = app_money(saved);
+        g_autofree char *sub = planned > 0 && saved > 0 ? g_strdup_printf("%s já guardados", vg) : NULL;
+        GtkWidget *gs = w_stat("flag", "gold", planned > 0 ? "Falta guardar nas metas" : "Guardado em metas", vs, sub);
+        gtk_widget_set_margin_top(gs, 10);
+        gtk_widget_set_tooltip_text(gs, "Sai da conta, mas não conta como despesa");
+        w_add(top, gs);
+    }
     w_add(M.totals, top);
     w_add(M.totals, accumulated_card());
 }

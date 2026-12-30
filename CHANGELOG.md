@@ -5,6 +5,15 @@
 - **Visual "Saldo gigante"** em todas as telas, formulários, bloqueio e temas, como no Android e no web ([SALDO-GIGANTE.md](docs/design/SALDO-GIGANTE.md)): um número principal por tela, fundo com a cor do assunto, ícones novos e listas em um painel só. Os cálculos continuam os mesmos.
 - **Exportações com o visual novo**: relatório em PDF, comprovante em PDF e imagem das despesas compartilhadas.
 - **Janela estreita**: Ajustes, Lançamentos e o calendário cabem em janelas de cerca de 380 pixels sem cortar a direita.
+- **Metas mês a mês**, como no Android ([METAS.md](docs/recursos/METAS.md)): Meu dinheiro mostra quanto falta guardar no mês, com um botão para cada meta. Ao abrir uma meta, dá para marcar os meses, pular um ou guardar só o que cabe. Uma meta também pode ficar por fora (cofrinho ou outro banco), sem mexer no saldo.
+- **O previsto desconta as metas**: o que ainda falta guardar no mês sai do previsto no Início, na barra lateral, em Lançamentos e no calendário, como no Android. Quem tem metas com valor por mês vai ver um previsto menor do que antes.
+- **Antecipar parcelas do cartão** ([ANTECIPAR.md](docs/recursos/ANTECIPAR.md)): as últimas parcelas vão para a fatura aberta, com o desconto do banco, ou saem da conta na hora.
+- **Conta fora do Saldo atual** ([SALDO-ISOLADO.md](docs/recursos/SALDO-ISOLADO.md)): reserva, investimento ou vale-refeição podem ficar fora do Saldo atual e do previsto.
+- **Simulações salvas** ([SIMULADOR.md](docs/recursos/SIMULADOR.md)): "Salvar para rever depois" guarda um plano, e a lista diz se ele ainda cabe no seu mês. Economizar ganhou "Começar com" e "Usar o que está livre".
+- **Transferência não é receita:** o assistente e o calendário somavam a transferência entre contas ao que entrou e saiu no mês. Agora ela fica de fora, como no Android.
+- **Reserva para meta:** o lançamento abre com "Abrir a meta" e "Excluir lançamento"; excluir devolve o valor para a conta. No calendário, ela tem um ponto próprio e não entra no total do dia.
+- **Dívidas** passa a ser uma das categorias de quem começa do zero, e o CSV ganha a coluna `anotacoes`.
+- **Backup:** os campos novos são os mesmos do Android (`account`, `outside`, `marks`, `closed`, `inTotal` e `sims`) e só aparecem quando usados. Backups e dados antigos abrem como antes.
 - **Escolher a fatura da compra no cartão** (como no Android e no web; [FATURA-DA-COMPRA.md](docs/recursos/FATURA-DA-COMPRA.md)): quando o banco fecha a fatura em outro dia, no meio da manhã ou lança a compra com atraso, dá para dizer em qual fatura a compra entra. No lançamento, **Mais opções › Fatura** tem a automática, a anterior e a seguinte. Ao abrir o cartão em Meu dinheiro, **Compras por fatura** passa de fatura em fatura e cada compra pode ir para a anterior ou a seguinte, com as parcelas seguintes junto. A data da compra não muda, e o backup ganha o campo `invoice`.
 
 ## 1.6.0 — Backup automático, comprovantes e correções da auditoria (14/12/2026)

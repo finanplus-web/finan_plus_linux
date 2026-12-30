@@ -251,6 +251,7 @@ button.fin-cat-pick.on .fin-glyph { background-color: $accent; color: $on_accent
 /* campos soltos */
 entry, spinbutton, dropdown > button, textview { background-color: $field; color: $text; border: none; box-shadow: none; border-radius: 16px; }
 entry, spinbutton { min-height: 40px; }
+row.spin spinbutton, row spinbutton { background: none; min-height: 0; }
 entry > text > placeholder { color: $muted; opacity: 1; }
 entry > image { color: $muted; }
 entry:focus-within, spinbutton:focus-within { outline: 2px solid $accent; outline-offset: -2px; }
@@ -279,6 +280,22 @@ textview:not(.fin-code), textview:not(.fin-code) > text { background-color: $fie
 .fin-dot.income { background-color: $green; }
 .fin-dot.expense { background-color: $red; }
 .fin-dot.card { background-color: $card; }
+/* "cabe no seu mês?" nas simulações salvas */
+.fin-fit { border-radius: 16px; padding: 10px 14px; background-color: $w_gray; color: $text; }
+.fin-fit.green { background-color: $w_green; color: $green_strong; }
+.fin-fit.orange { background-color: $w_goal; color: $goal; }
+/* meses de uma meta */
+.fin-month, button.fin-month { border-radius: 18px; padding: 9px 2px; min-width: 0; min-height: 0; background-color: $w_gray; color: $text; border: none; box-shadow: none; font-weight: 500; }
+button.fin-month:hover { box-shadow: inset 0 0 0 2px $ring; }
+.fin-month.future { color: $muted; background-color: alpha($w_gray, 0.5); }
+button.fin-month.done { background-color: $w_goal; color: $goal; }
+button.fin-month.current { background-color: $w_blue; box-shadow: inset 0 0 0 2px $accent; }
+.fin-month-ring { min-width: 26px; min-height: 26px; border-radius: 99px; box-shadow: inset 0 0 0 2px $muted; }
+.fin-month.done .fin-month-ring { background-color: $goal; box-shadow: none; color: $surface; }
+.fin-month.current .fin-month-ring { box-shadow: inset 0 0 0 2px $accent; }
+.fin-month.missed .fin-month-ring { box-shadow: inset 0 0 0 2px $goal; }
+button.fin-pill.fin-done, .fin-tile button.fin-pill.fin-done { color: $green_strong; }
+.fin-dot.goal { background-color: $goal; }
 .fin-cal-day.mini.today.sel { box-shadow: inset 0 0 0 2px $accent; padding: 5px 3px; }
 .fin-cal-day.today .fin-dot { box-shadow: 0 0 0 1px $on_ink; }
 

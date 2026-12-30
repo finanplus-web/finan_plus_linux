@@ -41,6 +41,8 @@ typedef struct {
     gboolean assist_tips;
     gboolean assist_ask;
     GPtrArray *dismissed_tips; /* char* */
+    /* cartões em que a última antecipação foi paga na hora, com o saldo da conta (ANTECIPAR.md): char* */
+    GPtrArray *anticipate_pay_now;
     int window_width;
     int window_height;
     gboolean window_maximized;
@@ -82,6 +84,8 @@ gboolean prefs_save(Prefs *p, GError **error);
 void prefs_free(Prefs *p);
 #define prefs_has_pin(p) ((p)->pin_hash && (p)->pin_hash[0])
 gboolean prefs_tip_dismissed(const Prefs *p, const char *id);
+gboolean prefs_anticipate_pay_now(const Prefs *p, const char *card_id);
+void prefs_set_anticipate_pay_now(Prefs *p, const char *card_id, gboolean on);
 void prefs_dismiss_tip(Prefs *p, const char *id);
 void prefs_restore_tip(Prefs *p, const char *id);
 

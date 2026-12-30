@@ -27,7 +27,7 @@ static void new_card(gpointer u) { (void)u; editor_card(NULL); }
 static void open_pay(gpointer id) { editor_pay_invoice(id); }
 static void open_limit(gpointer cat) { editor_limit(cat); }
 static void new_limit(gpointer u) { (void)u; editor_limit(NULL); }
-static void open_goal(gpointer id) { editor_goal(id); }
+static void open_goal(gpointer id) { goal_sheet(id); }
 static void new_goal(gpointer u) { (void)u; editor_goal(NULL); }
 static void open_sim(gpointer u) { (void)u; simulator_open(); }
 
@@ -69,12 +69,12 @@ static GtkWidget *account_stat(const Account *a) {
     Cents b = account_balance(APP->state, a);
     g_autofree char *v = app_money(b), *f = text_fold(a->name);
     gboolean savings = strstr(f, "poup") || strstr(f, "reserva") || strstr(f, "cofr");
-    GtkWidget *in = w_stat(savings ? "savings" : "account-balance", b < 0 ? "red" : savings ? "green" : "accent", a->name, v, NULL);
+    GtkWidget *in = w_stat(savings ? "savings" : "account-balance", b < 0 ? "red" : savings ? "green" : "accent", a->name, v, a->in_total ? NULL : "Fora do Saldo atual");
     gtk_widget_remove_css_class(in, "fin-inset");
     GtkWidget *btn = gtk_button_new();
     gtk_widget_add_css_class(btn, "fin-inset");
     gtk_button_set_child(GTK_BUTTON(btn), in);
-    g_autofree char *tip = g_strdup_printf("Editar a conta %s", a->name), *nm = g_strdup_printf("%s: %s", a->name, v);
+    g_autofree char *tip = g_strdup_printf("Editar a conta %s", a->name), *nm = g_strdup_printf("%s: %s%s", a->name, v, a->in_total ? "" : ", fora do Saldo atual");
     gtk_widget_set_tooltip_text(btn, tip);
     gtk_accessible_update_property(GTK_ACCESSIBLE(btn), GTK_ACCESSIBLE_PROPERTY_LABEL, nm, -1);
     g_object_set_data_full(G_OBJECT(btn), "id", g_strdup(a->id), g_free);
@@ -248,14 +248,15 @@ static GtkWidget *goals(void) {
     if (!s->goals->len) return NULL;
     GtkWidget *c = card_box();
     w_add(c, w_card_head("Metas", w_button("Criar meta", "add", "fin-pill", new_goal, NULL, NULL)));
+    w_add(c, goals_month_block());
     for (guint i = 0; i < s->goals->len; i++) {
         Goal *g = s->goals->pdata[i];
-        GoalPlan p = goal_plan(g, APP->today);
+        GoalPlan p = goal_plan_in(s, g, APP->today);
         double f = g->target > 0 ? MIN(1.0, (double)g->saved / g->target) : 0;
         if (i) w_add(c, w_sep());
         GtkWidget *btn = gtk_button_new();
         gtk_widget_add_css_class(btn, "fin-line");
-        gtk_widget_set_tooltip_text(btn, "Editar meta, guardar ou retirar valor");
+        gtk_widget_set_tooltip_text(btn, "Abrir a meta: guardar o mês, editar ou retirar valor");
         GtkWidget *row = w_hbox(14);
         w_add(row, w_ring(f, "flag", "orange", 50));
         GtkWidget *t = w_vbox(0);
@@ -276,7 +277,7 @@ static GtkWidget *goals(void) {
             if (p.has_needed) { g_autofree char *nm = app_money(p.needed); g_string_append_printf(plan, " · precisa de %s/mês", nm); }
             if (p.eta != YM_NONE) {
                 g_autofree char *el = br_month_label(p.eta);
-                g_string_append_printf(plan, " · conclui em %s%s", el, p.late ? " (após o prazo)" : "");
+                g_string_append_printf(plan, " · termina em %s%s", el, p.late ? " (após o prazo)" : "");
             }
         }
         w_add(t, w_label_wrap(plan->str, "fin-muted caption"));

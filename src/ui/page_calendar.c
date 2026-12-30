@@ -11,7 +11,9 @@
  */
 #include "pages.h"
 #include "widgets.h"
+#include "core/features.h"
 #include "core/finance.h"
+#include "core/goals.h"
 #include "core/period.h"
 #include <string.h>
 
@@ -133,8 +135,9 @@ static GtkWidget *day_cell(Day d, const CalDay *day) {
     }
     w_add(v, top);
     if (day && !app_hidden() && (day->income || day->expense)) {
-        g_autofree char *val = cal_signed(cal_day_net(day));
-        GtkWidget *vl = w_label(val, cal_day_net(day) < 0 ? "fin-cal-v fin-red" : "fin-cal-v fin-green");
+        Cents shown = cal_day_shown(day);
+        g_autofree char *val = cal_signed(shown);
+        GtkWidget *vl = w_label(val, shown >= 0 ? "fin-cal-v fin-green" : day->flow ? "fin-cal-v fin-red" : "fin-cal-v fin-gold");
         /* o valor do dia nunca é cortado com "…": cal_signed já é curto */
         gtk_label_set_ellipsize(GTK_LABEL(vl), PANGO_ELLIPSIZE_NONE);
         w_add(v, vl);
@@ -144,6 +147,7 @@ static GtkWidget *day_cell(Day d, const CalDay *day) {
         if (day->marks & MARK_INCOME) w_add(dots, dot("income"));
         if (day->marks & MARK_EXPENSE) w_add(dots, dot("expense"));
         if (day->marks & MARK_CARD) w_add(dots, dot("card"));
+        if (day->marks & MARK_GOAL) w_add(dots, dot("goal"));
         w_add(v, dots);
     }
     gtk_button_set_child(GTK_BUTTON(b), v);
@@ -231,6 +235,7 @@ static GtkWidget *month_card(const CalMonth *m) {
     w_add(legend, legend_item(dot("income"), "Receita"));
     w_add(legend, legend_item(dot("expense"), "Despesa"));
     w_add(legend, legend_item(dot("card"), "Cartão"));
+    if (feature_visible(APP->state, FEATURE_GOALS)) w_add(legend, legend_item(dot("goal"), "Meta"));
     GtkWidget *wi = w_icon("warning", 13);
     gtk_widget_add_css_class(wi, "fin-red");
     w_add(legend, legend_item(wi, "Em atraso"));
@@ -246,7 +251,7 @@ static GtkWidget *month_totals(const CalMonth *m) {
     cal_totals(m, &inc, &exp);
     Day last = ym_last(m->ym);
     gboolean past = last < APP->today;
-    Cents end = past ? balance_on(APP->state, last) : future_balance(APP->state, last, APP->today);
+    Cents end = past ? balance_on(APP->state, last) : forecast_at(APP->state, last, APP->today);
     GtkWidget *v = w_vbox(12);
     gtk_widget_add_css_class(v, "fin-over");
     gtk_accessible_update_property(GTK_ACCESSIBLE(v), GTK_ACCESSIBLE_PROPERTY_LABEL, "Totais do mês", -1);
@@ -259,6 +264,12 @@ static GtkWidget *month_totals(const CalMonth *m) {
     w_add(row, w_stat("arrow-upward", "green", "Entradas", vi, NULL));
     w_add(row, w_stat("arrow-downward", "red", "Saídas", ve, NULL));
     w_add(v, row);
+    /* aportes ainda não feitos: já descontados do previsto, fora de Saídas porque não são lançamentos */
+    Cents planned = goals_planned(APP->state, m->ym, APP->today);
+    if (planned > 0 && feature_visible(APP->state, FEATURE_GOALS)) {
+        g_autofree char *vp = app_money(planned);
+        w_add(v, w_stat("flag", "gold", "Falta guardar nas metas", vp, NULL));
+    }
     w_add(v, w_stat("swap-horiz", inc - exp < 0 ? "red" : "accent", "Resultado", vr, NULL));
     return v;
 }
@@ -326,7 +337,7 @@ static GtkWidget *day_box(Day d, const CalDay *day) {
         GString *sub = g_string_new(NULL);
         g_string_printf(sub, n == 1 ? "%d lançamento" : "%d lançamentos", n);
         if (!app_hidden() && (day->income || day->expense)) {
-            Cents net = cal_day_net(day);
+            Cents net = cal_day_shown(day);
             char buf[40];
             g_string_append_printf(sub, " · resultado das movimentações deste dia %s%s", net > 0 ? "+ " : net < 0 ? "− " : "", money_format(net < 0 ? -net : net, buf));
         }
@@ -335,7 +346,7 @@ static GtkWidget *day_box(Day d, const CalDay *day) {
         w_add(c, day_list(day));
     }
     if (d >= today) {
-        Cents f = future_balance(APP->state, d, today);
+        Cents f = forecast_at(APP->state, d, today);
         w_add(c, w_sep());
         GtkWidget *r = w_hbox(8);
         gtk_widget_set_margin_top(r, 6);

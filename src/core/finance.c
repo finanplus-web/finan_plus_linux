@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "finance.h"
+#include "goals.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -101,6 +102,65 @@ Cents account_balance(const AppState *s, const Account *a) {
 Cents current_balance(const AppState *s) {
     Cents n = 0;
     for (guint i = 0; i < s->accounts->len; i++) n += account_balance(s, s->accounts->pdata[i]);
+    return n;
+}
+
+AppState *home_view(const AppState *s) {
+    AppState *v = g_new0(AppState, 1);
+    *v = *s;
+    v->cards = g_ptr_array_ref(s->cards); v->limits = g_ptr_array_ref(s->limits);
+    v->cats[0] = g_ptr_array_ref(s->cats[0]); v->cats[1] = g_ptr_array_ref(s->cats[1]);
+    v->shared = g_ptr_array_ref(s->shared); v->hidden_features = g_ptr_array_ref(s->hidden_features); v->sims = g_ptr_array_ref(s->sims);
+    int out = 0;
+    isolated_balance(s, &out);
+    if (!out) {
+        v->accounts = g_ptr_array_ref(s->accounts); v->goals = g_ptr_array_ref(s->goals); v->txs = g_ptr_array_ref(s->txs); v->recurring = g_ptr_array_ref(s->recurring);
+        return v;
+    }
+    /* listas novas, sem dono: os itens continuam de [s] */
+    v->accounts = g_ptr_array_new();
+    v->txs = g_ptr_array_new();
+    v->recurring = g_ptr_array_new();
+    v->goals = g_ptr_array_new();
+#define ISOLATED(id) ({ const Account *_a = app_account(s, id); _a && !_a->in_total; })
+    for (guint i = 0; i < s->accounts->len; i++) if (((Account *)s->accounts->pdata[i])->in_total) g_ptr_array_add(v->accounts, s->accounts->pdata[i]);
+    for (guint i = 0; i < s->txs->len; i++) {
+        Tx *t = s->txs->pdata[i];
+        if (tx_is_card(t) || !ISOLATED(t->account_id) || ((tx_is_payment(t) || tx_is_goal(t)) && t->paid)) g_ptr_array_add(v->txs, t);
+    }
+    for (guint i = 0; i < s->recurring->len; i++) {
+        Recurring *r = s->recurring->pdata[i];
+        if (r->card_id[0] || !ISOLATED(r->account_id)) g_ptr_array_add(v->recurring, r);
+    }
+#undef ISOLATED
+    /* o dinheiro dessas metas não está no Saldo atual: não há o que descontar do previsto */
+    for (guint i = 0; i < s->goals->len; i++) {
+        Goal *g = s->goals->pdata[i];
+        if (g->outside || goal_account(s, g)->in_total) g_ptr_array_add(v->goals, g);
+    }
+    return v;
+}
+
+Cents isolated_balance(const AppState *s, int *count) {
+    Cents n = 0;
+    int k = 0;
+    for (guint i = 0; i < s->accounts->len; i++) {
+        const Account *a = s->accounts->pdata[i];
+        if (a->in_total) continue;
+        n += account_balance(s, a);
+        k++;
+    }
+    if (count) *count = k;
+    return n;
+}
+
+Cents goals_net(const AppState *s, Day from, Day to) {
+    Cents n = 0;
+    for (guint i = 0; i < s->txs->len; i++) {
+        const Tx *t = s->txs->pdata[i];
+        if (!tx_is_goal(t) || !t->paid || (from != DAY_NONE && t->date < from) || (to != DAY_NONE && t->date > to)) continue;
+        n += t->kind == KIND_EXPENSE ? t->value : -t->value;
+    }
     return n;
 }
 
@@ -231,7 +291,13 @@ void split_installments(Cents total, int n, Cents *out) {
 
 /* ------------------------------------------------------------------ metas */
 
-GoalPlan goal_plan(const Goal *g, Day today) {
+GoalPlan goal_plan(const Goal *g, Day today) { return goal_plan_now(g, today, g->monthly); }
+
+GoalPlan goal_plan_in(const AppState *s, const Goal *g, Day today) {
+    return goal_plan_now(g, today, g->monthly > 0 ? goal_want(s, g, today) : 0);
+}
+
+GoalPlan goal_plan_now(const Goal *g, Day today, Cents now) {
     GoalPlan p = {0};
     p.eta = YM_NONE;
     p.remaining = MAX(0, g->target - g->saved);
@@ -239,15 +305,15 @@ GoalPlan goal_plan(const Goal *g, Day today) {
     if (g->deadline != DAY_NONE) {
         if (g->deadline < today) p.past_due = TRUE;
         else {
-            gint64 months = (gint64)(day_ym(g->deadline) - day_ym(today)) + 1;
+            gint64 months = MAX(1, (gint64)(day_ym(g->deadline) - day_ym(today)) + (g->monthly > 0 && now <= 0 ? 0 : 1));
             p.has_needed = TRUE;
             p.needed = (p.remaining + months - 1) / months;
         }
     }
     if (g->monthly > 0) {
-        gint64 months = (p.remaining + g->monthly - 1) / g->monthly;
-        if (months > 1200) months = 1200;
-        p.eta = day_ym(today) + (Ym)(months - 1);
+        gint64 after = MAX(0, p.remaining - MAX(0, now));
+        gint64 months = MIN(1200, (after + g->monthly - 1) / g->monthly);
+        p.eta = day_ym(today) + (Ym)months;
         if (g->deadline != DAY_NONE && p.eta > day_ym(g->deadline)) p.late = TRUE;
     }
     return p;
@@ -435,7 +501,7 @@ static gint cmp_tx_date(gconstpointer a, gconstpointer b) {
 void txs_sort_by_date(GPtrArray *a) { g_ptr_array_sort(a, cmp_tx_date); }
 
 char *csv_build(const AppState *s) {
-    GString *out = g_string_new("\xEF\xBB\xBF" "data;tipo;categoria;descricao;valor;situacao;conta;cartao;movimento");
+    GString *out = g_string_new("\xEF\xBB\xBF" "data;tipo;categoria;descricao;valor;situacao;conta;cartao;movimento;anotacoes");
     g_autoptr(GPtrArray) sorted = g_ptr_array_new();
     for (guint i = 0; i < s->txs->len; i++) g_ptr_array_add(sorted, s->txs->pdata[i]);
     txs_sort_by_date(sorted);
@@ -444,13 +510,13 @@ char *csv_build(const AppState *s) {
         char d[11], v[32];
         Account *a = tx_is_card(t) ? NULL : app_account(s, t->account_id);
         Card *c = app_card(s, tx_is_card(t) ? t->card_id : t->card_payment);
-        const char *cols[9] = {
+        const char *cols[10] = {
             day_iso(t->date, d), t->kind == KIND_INCOME ? "receita" : "despesa", t->category, t->desc,
             money_input(t->value, v), t->paid ? "realizado" : "pendente", a ? a->name : "", c ? c->name : "",
-            csv_movement(t),
+            csv_movement(t), t->note,
         };
         g_string_append(out, "\r\n");
-        for (int k = 0; k < 9; k++) {
+        for (int k = 0; k < 10; k++) {
             g_autofree char *cell = k == 4 ? csv_number(cols[k]) : csv_cell(cols[k]);
             if (k) g_string_append_c(out, ';');
             g_string_append(out, cell);
@@ -482,7 +548,7 @@ void accumulated_balance(const AppState *s, Day from, Day to, Day today, Accumul
     } else if (from - 1 < today) {
         out->carried = balance_on(s, from - 1);
     } else {
-        out->carried = future_balance(s, from - 1, today);
+        out->carried = forecast_at(s, from - 1, today);
         out->carried_forecast = TRUE;
     }
     Day until = to;
@@ -492,7 +558,7 @@ void accumulated_balance(const AppState *s, Day from, Day to, Day today, Accumul
     }
     if (until < today) out->closing = balance_on(s, until);
     else {
-        out->closing = future_balance(s, until, today);
+        out->closing = forecast_at(s, until, today);
         out->closing_forecast = until > today;
     }
 }

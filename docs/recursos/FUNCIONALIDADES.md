@@ -44,13 +44,13 @@ Em janelas com 1.400 px de conteúdo ou mais: saldo, próximos vencimentos e ass
 - **Metas** (até 3, com %) e **Limites do mês** (até 4, com a barra que muda de cor); sem nenhum, um atalho para criar.
 
 - Data do dia ("Sábado, 10 de outubro"), que muda sozinha à meia-noite e quando a janela volta a ficar ativa, e o selo "Privado".
-- Saldo atual e saldo previsto para o fim do mês. O previsto inclui pendências e as faturas que vencem até lá.
+- Saldo atual e saldo previsto para o fim do mês. O previsto inclui pendências, as faturas que vencem até lá e o que falta guardar nas metas. Contas fora do Saldo atual não entram e aparecem numa faixa logo abaixo ([SALDO-ISOLADO.md](SALDO-ISOLADO.md)).
 - Receitas e despesas realizadas no mês e, embaixo delas, o que ainda falta: **"a receber"** e **"a pagar"** (contas pendentes fora do cartão e faturas em aberto que vencem no mês), para o R$ 0,00 não esconder o que vem.
 - Barra de uso das receitas e selo "% economizado", só quando já entrou alguma receita.
 - **Próximos vencimentos** (até 5; uma linha cada, com "Hoje", "Amanhã", "Atrasado" ou a data). Antes: **Vencimentos (30 dias)** (só na versão Linux; no Android esse papel é do widget): contas a pagar, valores a receber e faturas. Itens em atraso aparecem em vermelho, e um clique abre o lançamento ou o pagamento da fatura. "Ver pendentes" abre a Lista com o filtro Pendentes.
 - **Assistente compacto:** as 2 frases mais úteis do mês (regra em [ASSISTENTE.md](ASSISTENTE.md)), a dica principal e um link só ("Abrir assistente" ou "Ver as N dicas"). O resumo completo, o "Por quê?" e as perguntas ficam na tela Assistente.
 - **Contas e cartões:** contas com o saldo de cada uma; cartões com a fatura atual, o vencimento, o disponível e "Pagar fatura". Com uma conta só e nenhum cartão, ela ocupa a linha inteira.
-- **Limites do mês** e **Metas** só aparecem quando existe algo, com "Novo"/"Nova" no título. Limites: barra que muda de cor a partir de 80% ("Atenção") e acima do limite. Metas: quanto foi guardado, quanto guardar por mês até o prazo, o mês previsto de conclusão e o aviso "após o prazo".
+- **Limites do mês** e **Metas** só aparecem quando existe algo, com "Novo"/"Nova" no título. Limites: barra que muda de cor a partir de 80% ("Atenção") e acima do limite. Metas: quanto foi guardado, quanto guardar por mês até o prazo, o mês em que ela termina e o aviso "após o prazo". Em cima, o que falta guardar neste mês, com um botão por meta; clicar numa meta abre os meses para marcar ([METAS.md](METAS.md)).
 - **Comece por aqui:** enquanto não há limites ou metas, atalhos para "Definir um limite mensal" e "Criar uma meta"; cada linha some quando deixa de fazer sentido.
 - Os botões Receita, Despesa e Meta saíram do cartão de saldo: os botões do topo da janela (e Ctrl+N, Ctrl+Shift+N, Ctrl+M) fazem o mesmo.
 
@@ -71,6 +71,7 @@ Em janelas com 1.400 px de conteúdo ou mais: saldo, próximos vencimentos e ass
 
 - Despesa ou receita, descrição, valor ("59,90", "1.500,00", "R$ 2.000"…), categoria (com busca), forma de pagamento (conta ou cartão), conta/cartão, data e "já paga/recebida".
 - **Parcelas** (até 60): o valor informado pode ser o total, dividido em centavos com a diferença na 1ª parcela, ou o valor de cada parcela. As parcelas ficam ligadas, e ao excluir uma o app pergunta se exclui as seguintes.
+- **Antecipar parcelas:** ao abrir uma parcela de compra no cartão com parcelas em faturas futuras, as últimas podem ir para a fatura aberta, com o desconto do banco, ou ser pagas na hora com o saldo da conta ([ANTECIPAR.md](ANTECIPAR.md)).
 - **Repetir mensalmente**: cria uma recorrência a partir da data.
 - Sugestão de categoria do assistente logo abaixo da descrição, com "Usar" e "Por quê?".
 - Pagamento de fatura editado mostra o aviso "não conta como despesa nova".
@@ -107,7 +108,7 @@ Além do que está abaixo: **resultado do período** e **fluxo do dinheiro** (de
 - O mesmo **‹ mês ›** e **Período e filtros** de Lançamentos (o período é compartilhado), botão **PDF** no título. Só valores realizados.
 - **Resumo:** Receitas e Despesas com comparação justa (mês atual contra os mesmos dias do mês anterior; outro mês contra o anterior inteiro; período livre contra o mesmo tamanho logo antes).
 - Sem nada realizado no período: "Nada realizado em outubro ainda", com o que falta receber e pagar e o link **Ver no calendário**.
-- **E se…?:** simulador de decisões, sem gravar nada ([SIMULADOR.md](SIMULADOR.md)).
+- **E se…?:** simulador de decisões, sem mexer nos seus dados, com simulações salvas para rever ([SIMULADOR.md](SIMULADOR.md)).
 - Despesas por categoria em **gráfico de rosca** (7 maiores + "Outras") e em barras, com o aviso de limite mensal ("Dentro do" / "Acima do").
 - Evolução dos últimos 6 meses (receitas × despesas), com descrição completa para leitores de tela; texto no lugar do gráfico enquanto nenhum mês tem valores.
 

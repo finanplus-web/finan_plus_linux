@@ -42,7 +42,7 @@ Pending period_overdue_before(const AppState *s, Ym ym, Day today);
 Pending period_pending(GPtrArray *txs);
 
 /* Saldo de um dia: entra menos sai das contas, realizado ou pendente. Compras no cartão ficam de
- * fora (contam pela fatura); pagamento de fatura conta como saída. Mesma regra do calendário. */
+ * fora (contam pela fatura); pagamento de fatura conta como saída, e transferência entre contas não muda o total. Mesma regra do calendário. */
 Cents period_cash_net(GPtrArray *txs);
 
 /* ================================================================ comparação dos Relatórios */
@@ -65,7 +65,7 @@ char *period_compare_text(Cents cur, Cents prev, const Compare *c);
 
 /* ================================================================ calendário */
 
-typedef enum { MARK_INCOME = 1 << 0, MARK_EXPENSE = 1 << 1, MARK_CARD = 1 << 2 } DayMark;
+typedef enum { MARK_INCOME = 1 << 0, MARK_EXPENSE = 1 << 1, MARK_CARD = 1 << 2, MARK_GOAL = 1 << 3 } DayMark;
 
 /* Fatura em aberto de um cartão, mostrada no dia do vencimento. Os textos apontam para o estado. */
 typedef struct {
@@ -86,11 +86,15 @@ typedef struct {
     GArray *invoices;   /* InvoiceDue */
     Cents income;
     Cents expense;
+    Cents goals;        /* guardado em metas − retirado (já dentro de income/expense) */
+    gboolean flow;      /* tem receita, despesa ou fatura, além das metas */
     int marks;          /* DayMark */
     /* conta pendente com data passada ou fatura vencida em aberto */
     gboolean overdue;
 } CalDay;
 #define cal_day_net(d) ((d)->income - (d)->expense)
+/* total mostrado no dia: sem as reservas para metas; num dia só de reserva, o que foi guardado */
+#define cal_day_shown(d) ((d)->flow ? cal_day_net(d) + (d)->goals : -(d)->goals)
 #define cal_day_count(d) ((int)(d)->txs->len + (int)(d)->invoices->len)
 
 /* Mês montado: só os dias que têm algo (os outros ficam NULL). Os Tx* apontam para o estado:

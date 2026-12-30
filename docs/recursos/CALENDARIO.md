@@ -61,7 +61,7 @@ O calendário mostra **dinheiro entrando e saindo das contas**, o que inclui o q
 
 Abaixo do calendário ficam os totais do mês: **Entradas**, **Saídas** e **Resultado**. Eles são exatamente a soma dos dias. Por incluir pendências e faturas, podem ser diferentes dos totais da Lista, que somam só o que já foi realizado no período.
 
-No dia escolhido, de hoje em diante, aparece também o **Saldo previsto ao fim do dia**. É a mesma conta do "Saldo previsto" do Início: o saldo atual das contas mais tudo o que está pendente até aquele dia, menos as faturas em aberto que vencem até lá.
+No dia escolhido, de hoje em diante, aparece também o **Saldo previsto ao fim do dia**. É a mesma conta do "Saldo previsto" do Início: o saldo atual das contas mais tudo o que está pendente até aquele dia, menos as faturas em aberto que vencem até lá e, no último dia de cada mês, o que falta guardar nas metas.
 
 O calendário mostra todos os lançamentos do mês. A busca e os filtros de tipo e situação valem só para a Lista.
 

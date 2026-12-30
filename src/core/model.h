@@ -126,9 +126,25 @@ typedef struct {
 #define tx_is_refund(t) (tx_is_card(t) && (t)->kind == KIND_EXPENSE && (t)->value < 0)
 #define NOTE_MAX 1000
 
-typedef struct { char *id; char *name; Cents initial; } Account;
+/* in_total: a conta entra no Saldo atual e no Previsto do Início (padrão). Desligado, ela fica isolada desses totais
+ * (reserva, investimento, vale-refeição), mas continua em Meu dinheiro com o próprio saldo (SALDO-ISOLADO.md). */
+typedef struct { char *id; char *name; Cents initial; gboolean in_total; } Account;
 typedef struct { char *id; char *name; Cents limit; int close; int due; } Card;
-typedef struct { char *id; char *name; Cents target; Cents saved; Day deadline; Cents monthly; } Goal;
+typedef struct { Ym ym; Cents value; } GoalMark;
+typedef struct {
+    char *id; char *name; Cents target; Cents saved; Day deadline; Cents monthly;
+    /* metas mês a mês (METAS.md): conta de onde sai o valor (vazio = a do último depósito ou a primeira) */
+    char *account;
+    /* guardada por fora (cofrinho, outro banco): marcar um mês não mexe no saldo */
+    gboolean outside;
+    /* o que foi guardado sem sair de uma conta, por mês (GoalMark, em ordem) */
+    GArray *marks;
+    /* meses resolvidos com menos do que o combinado: pulados ou guardados em parte (Ym, em ordem) */
+    GArray *closed;
+} Goal;
+/* Simulação "E se eu economizar…" ou "Quanto tempo para comprar…" (buy) salva para rever. Não mexe em nada:
+ * começar com start, guardar per por months meses e chegar em target. */
+typedef struct { char *id; char *name; Cents start, per; int months; Cents target; Day created; gboolean buy; } Simulation;
 typedef struct {
     char *id;
     Kind kind;
@@ -186,6 +202,8 @@ typedef struct {
     GPtrArray *shared;
     /* recursos ocultos (Android 1.16, RECURSOS.md): só esconde da tela, não apaga nada (char*) */
     GPtrArray *hidden_features;
+    /* simulações salvas (SIMULADOR.md): Simulation* */
+    GPtrArray *sims;
 } AppState;
 
 #define MAIN_ACCOUNT "main"
@@ -193,7 +211,7 @@ typedef struct {
 #define GOAL_CAT "Metas"
 #define TRANSFER_CAT "Transferência"
 extern const int AUTOLOCK_OPTIONS[5];
-extern const char *const DEFAULT_EXPENSE[7];
+extern const char *const DEFAULT_EXPENSE[8];
 extern const char *const DEFAULT_INCOME[4];
 
 Tx *tx_new(const char *id, Kind kind, Cents value, Day date, const char *desc, const char *category,
@@ -207,7 +225,16 @@ void account_free(Account *a);
 Card *card_new(const char *id, const char *name, Cents limit, int close, int due);
 void card_free(Card *c);
 Goal *goal_new(const char *id, const char *name, Cents target, Cents saved, Day deadline, Cents monthly);
+Goal *goal_copy(const Goal *g);
 void goal_free(Goal *g);
+/* guardado por fora no mês; 0 = nada. goal_set_mark com 0 apaga */
+Cents goal_mark(const Goal *g, Ym ym);
+void goal_set_mark(Goal *g, Ym ym, Cents value);
+gboolean goal_closed(const Goal *g, Ym ym);
+void goal_set_closed(Goal *g, Ym ym, gboolean closed);
+Simulation *simulation_new(const char *id, const char *name, Cents start, Cents per, int months, Cents target, Day created, gboolean buy);
+void simulation_free(Simulation *x);
+Simulation *app_simulation(const AppState *s, const char *id);
 Recurring *recurring_new(const char *id, Kind kind, const char *desc, Cents value, const char *category,
                          const char *account_id, const char *card_id, int day, gboolean active, Day start, Ym last);
 void recurring_free(Recurring *r);
@@ -241,8 +268,9 @@ const char *app_first_category(const AppState *s, Kind k);
 #define LIMIT_GOALS 1000
 #define LIMIT_CATEGORIES 500
 #define LIMIT_SHARED 1000
+#define LIMIT_SIMS 200
 /* quantidades de cada coleção (lançamentos, contas, cartões, recorrências, metas, categorias de despesa/receita) */
-typedef struct { guint txs, accounts, cards, recurring, goals, cats[2]; } AppCounts;
+typedef struct { guint txs, accounts, cards, recurring, goals, cats[2], sims; } AppCounts;
 AppCounts app_counts(const AppState *s);
 /* Mensagem (estática) se passar de [before] para [after] cria itens além dos limites; NULL = dentro.
  * Só conta quando a coleção cresce: quem já tinha mais itens continua editando normalmente. */

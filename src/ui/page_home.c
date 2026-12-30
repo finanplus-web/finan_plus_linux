@@ -12,6 +12,7 @@
 #include "theme.h"
 #include "widgets.h"
 #include "core/finance.h"
+#include "core/goals.h"
 #include "core/period.h"
 #include <math.h>
 #include <string.h>
@@ -37,18 +38,21 @@ static char *day_long(Day d) {
 }
 
 static GtkWidget *grid_new(void);
+static void go_money_page(gpointer u) { (void)u; app_show_page(PAGE_MONEY); }
 
 /* o saldo gigante e o que entrou, saiu e falta no mês */
 static GtkWidget *hero(double px) {
-    const AppState *s = APP->state;
+    /* contas isoladas (SALDO-ISOLADO.md) ficam fora do saldo, do previsto e das pendências */
+    g_autoptr(AppState) view = home_view(APP->state);
+    const AppState *s = view;
     Ym ym = day_ym(APP->today);
-    Flow f = month_flow(s, ym);
+    Flow f = month_flow(APP->state, ym);
     Pending pend = period_month_pending(s, ym, APP->today);
     /* atrasos de meses anteriores entram no previsto; somados aqui, os quadros fecham com ele */
     Pending late = period_overdue_before(s, ym, APP->today);
     pend.to_receive += late.to_receive;
     pend.to_pay += late.to_pay;
-    Cents bal = current_balance(s), fut = future_balance(s, ym_last(ym), APP->today);
+    Cents bal = current_balance(s), fut = forecast_at(s, ym_last(ym), APP->today), goals = goals_planned(s, ym, APP->today);
     GtkWidget *c = w_vbox(0);
     gtk_widget_add_css_class(c, "fin-over");
 
@@ -64,11 +68,12 @@ static GtkWidget *hero(double px) {
     g_autofree char *fl = g_strdup_printf("Previsto em %.5s:", until);
     GtkWidget *fw = w_sub_value(fl, ft);
     /* como o previsto foi calculado (com a conta só quando ela fecha com os números da tela) */
-    if (!app_hidden() && (pend.to_receive > 0 || pend.to_pay > 0) && bal + pend.to_receive - pend.to_pay == fut) {
+    if (!app_hidden() && (pend.to_receive > 0 || pend.to_pay > 0 || goals > 0) && bal + pend.to_receive - pend.to_pay - goals == fut) {
         g_autofree char *b0 = money_fmt(bal), *b1 = money_fmt(pend.to_receive), *b2 = money_fmt(pend.to_pay);
-        g_autofree char *ex = g_strdup_printf("Hoje %s + %s a receber − %s a pagar", b0, b1, b2);
+        g_autofree char *b3 = goals > 0 ? money_fmt(goals) : NULL;
+        g_autofree char *ex = g_strdup_printf("Hoje %s + %s a receber − %s a pagar%s%s%s", b0, b1, b2, b3 ? " − " : "", b3 ? b3 : "", b3 ? " para as metas" : "");
         gtk_widget_set_tooltip_text(fw, ex);
-    } else gtk_widget_set_tooltip_text(fw, "Considera valores pendentes, faturas e recorrências até esta data.");
+    } else gtk_widget_set_tooltip_text(fw, "Considera valores pendentes, faturas, recorrências e o que falta guardar nas metas até esta data.");
     w_add(c, fw);
 
     GtkWidget *g = gtk_grid_new();
@@ -91,6 +96,21 @@ static GtkWidget *hero(double px) {
     gtk_grid_attach(GTK_GRID(g), d, 0, 1, 1, 1);
     gtk_grid_attach(GTK_GRID(g), e, 1, 1, 1, 1);
     w_add(c, g);
+    /* o dinheiro das contas isoladas não some da vista */
+    int iso_n = 0;
+    Cents iso = isolated_balance(APP->state, &iso_n);
+    if (iso_n > 0) {
+        g_autofree char *iv = app_money(iso), *il = g_strdup_printf(iso_n == 1 ? "%s em %d conta fora do saldo" : "%s em %d contas fora do saldo", iv, iso_n);
+        GtkWidget *row = w_hbox(10), *t = w_label_wrap(il, "fin-sub"), *b = w_button(NULL, NULL, "fin-inset", go_money_page, NULL, NULL);
+        gtk_widget_set_hexpand(t, TRUE);
+        w_add(row, w_icon_fill("savings", 20));
+        w_add(row, t);
+        w_add(row, w_icon("chevron-right", 18));
+        gtk_button_set_child(GTK_BUTTON(b), row);
+        gtk_widget_set_margin_top(b, 10);
+        gtk_widget_set_tooltip_text(b, "Ver as contas em Meu dinheiro");
+        w_add(c, b);
+    }
     if (!app_hidden() && (late.to_pay > 0 || late.to_receive > 0)) {
         g_autofree char *lp = money_fmt(late.to_pay), *lr = money_fmt(late.to_receive);
         g_autofree char *lt = late.to_pay > 0 && late.to_receive > 0
@@ -142,7 +162,7 @@ static GtkWidget *overdue_card(void) {
 static void go_money(gpointer u) { (void)u; app_show_page(PAGE_MONEY); }
 static void new_goal(gpointer u) { (void)u; editor_goal(NULL); }
 static void new_limit(gpointer u) { (void)u; editor_limit(NULL); }
-static void open_goal(gpointer id) { editor_goal(id); }
+static void open_goal(gpointer id) { goal_sheet(id); }
 static void open_limit(gpointer cat) { editor_limit(cat); }
 
 static char *due_in(Day d) {
@@ -197,7 +217,7 @@ static GtkWidget *tiles(int cols) {
             Cents left = MAX(0, g->target - g->saved);
             g_autofree char *v = left > 0 ? app_money(left) : g_strdup("Completa");
             t[n++] = w_tile("flag", "orange", g->target > 0 ? MIN(1.0, (double)g->saved / g->target) : 0, g->name, v, left > 0 ? "para completar" : "meta alcançada",
-                            "Editar meta, guardar ou retirar valor", open_goal, g_strdup(g->id), g_free);
+                            "Abrir a meta: guardar o mês, editar ou retirar valor", open_goal, g_strdup(g->id), g_free);
         }
     }
     if (!n) return NULL;
@@ -318,6 +338,25 @@ static GtkWidget *signed_money(Cents v, gboolean income) {
     return l;
 }
 
+/* "Guardar nas metas", com o que ainda falta neste mês */
+static void due_goals(GtkWidget *list, Cents v, Day end) {
+    if (gtk_widget_get_first_child(list)) w_add(list, w_sep());
+    GtkWidget *btn = w_button(NULL, NULL, "fin-line", go_money_page, NULL, NULL), *row = w_hbox(12), *t = w_vbox(0);
+    gtk_widget_set_tooltip_text(btn, "Ver as metas em Meu dinheiro");
+    w_add(row, w_icon_tile("flag", "orange", FALSE));
+    gtk_widget_set_hexpand(t, TRUE);
+    gtk_widget_set_valign(t, GTK_ALIGN_CENTER);
+    g_autofree char *when = when_text(end);
+    w_add(t, w_label("Guardar nas metas", "fin-item"));
+    w_add(t, w_label(when, "fin-muted caption"));
+    w_add(row, t);
+    GtkWidget *mv = w_money(v, NULL);
+    gtk_widget_set_valign(mv, GTK_ALIGN_CENTER);
+    w_add(row, mv);
+    gtk_button_set_child(GTK_BUTTON(btn), row);
+    w_add(list, btn);
+}
+
 static GtkWidget *due_card(int limit) {
     const AppState *s = APP->state;
     GtkWidget *c = w_card(NULL);
@@ -325,8 +364,12 @@ static GtkWidget *due_card(int limit) {
     /* a mais atrasada já tem o próprio painel, com "Já paguei" */
     if (r->len && ((Reminder *)r->pdata[0])->date < APP->today) g_ptr_array_remove_index(r, 0);
     else if ((int)r->len > limit) g_ptr_array_remove_index(r, r->len - 1);
+    /* o que falta guardar nas metas entra na ordem do dia, no fim do mês */
+    Day month_end = ym_last(day_ym(APP->today));
+    Cents goals = 0;
+    if (feature_visible(s, FEATURE_GOALS)) { g_autoptr(AppState) view = home_view(s); goals = goals_planned(view, day_ym(APP->today), APP->today); }
     w_add(c, w_card_head("Próximos vencimentos", r->len ? w_more_link("Ver todos", open_pending, NULL, NULL) : NULL));
-    if (!r->len) {
+    if (!r->len && goals <= 0) {
         GtkWidget *row = w_hbox(12);
         gtk_widget_set_margin_top(row, 4);
         w_add(row, w_icon_tile("check", "green", FALSE));
@@ -341,7 +384,8 @@ static GtkWidget *due_card(int limit) {
     for (guint i = 0; i < r->len; i++) {
         Reminder *m = r->pdata[i];
         gboolean late = m->date < APP->today, inv = m->type == REMINDER_INVOICE_DUE, income = m->type == REMINDER_INCOME_DUE;
-        if (i) w_add(list, w_sep());
+        if (goals > 0 && m->date > month_end) { due_goals(list, goals, month_end); goals = 0; }
+        if (gtk_widget_get_first_child(list)) w_add(list, w_sep());
         GtkWidget *btn = gtk_button_new();
         gtk_widget_add_css_class(btn, "fin-line");
         char d[11];
@@ -366,6 +410,7 @@ static GtkWidget *due_card(int limit) {
         g_signal_connect(btn, "clicked", G_CALLBACK(inv ? due_pay_clicked : due_tx_clicked), NULL);
         w_add(list, btn);
     }
+    if (goals > 0) due_goals(list, goals, month_end);
     w_add(c, list);
     return c;
 }
@@ -373,14 +418,15 @@ static GtkWidget *due_card(int limit) {
 /* ---------------------------------------------------------------- evolução do saldo no mês */
 
 static GtkWidget *balance_card(void) {
-    const AppState *s = APP->state;
+    g_autoptr(AppState) view = home_view(APP->state);
+    const AppState *s = view;
     Ym ym = day_ym(APP->today);
     Day first = ym_first(ym), last = ym_last(ym);
     int n = (int)(last - first) + 1, solid = (int)(APP->today - first);
     Cents *v = g_new0(Cents, n);
     balance_series(s, first, APP->today, v);
     /* depois de hoje: o saldo previsto de cada dia (pendências, faturas e recorrências até ele) */
-    for (int i = solid + 1; i < n; i++) v[i] = future_balance(s, first + i, APP->today);
+    for (int i = solid + 1; i < n; i++) v[i] = forecast_at(s, first + i, APP->today);
     const char *labels[31] = {0};
     char lb[4][4];
     int marks[4] = {0, 9, 19, n - 1};

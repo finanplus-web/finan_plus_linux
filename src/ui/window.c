@@ -11,6 +11,7 @@
  */
 #include "app.h"
 #include "pages.h"
+#include "core/goals.h"
 #include "core/features.h"
 #include "core/autobackup.h"
 #include "core/debts.h"
@@ -78,6 +79,7 @@ void app_refresh(void) {
         else APP->page_stale[p] = TRUE;
     }
     refresh_sidebar();
+    goal_sheet_refresh();
 }
 
 void app_commit(void) {
@@ -222,8 +224,10 @@ static void refresh_sidebar(void) {
     if (ar) gtk_widget_set_visible(GTK_WIDGET(ar), assist);
     if (!assist && APP->page == PAGE_ASSIST) app_show_page(PAGE_HOME);
     w_clear(W.sidebar_total);
-    Cents bal = current_balance(APP->state);
-    Cents fut = future_balance(APP->state, ym_last(day_ym(APP->today)), APP->today);
+    /* contas fora do Saldo atual não entram; o previsto desconta o que falta guardar nas metas */
+    g_autoptr(AppState) view = home_view(APP->state);
+    Cents bal = current_balance(view);
+    Cents fut = forecast_at(view, ym_last(day_ym(APP->today)), APP->today);
     w_add(W.sidebar_total, w_label("Saldo atual", "fin-muted caption"));
     w_add(W.sidebar_total, w_money(bal, bal < 0 ? "fin-money-mid fin-red" : "fin-money-mid"));
     char d[11];

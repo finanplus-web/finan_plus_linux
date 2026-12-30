@@ -116,6 +116,9 @@ Prefs *prefs_load(const char *dir) {
     gsize n = 0;
     g_auto(GStrv) tips = g_key_file_get_string_list(k, GROUP, "dicas_dispensadas", &n, NULL);
     for (gsize i = 0; tips && i < n; i++) g_ptr_array_add(p->dismissed_tips, g_strdup(tips[i]));
+    p->anticipate_pay_now = g_ptr_array_new_with_free_func(g_free);
+    g_auto(GStrv) now = g_key_file_get_string_list(k, GROUP, "antecipar_com_a_conta", &n, NULL);
+    for (gsize i = 0; now && i < n; i++) g_ptr_array_add(p->anticipate_pay_now, g_strdup(now[i]));
     return p;
 }
 
@@ -159,6 +162,8 @@ gboolean prefs_save(Prefs *p, GError **error) {
     guint start = p->dismissed_tips->len > MAX_DISMISSED ? p->dismissed_tips->len - MAX_DISMISSED : 0;
     g_key_file_set_string_list(k, GROUP, "dicas_dispensadas", (const char *const *)p->dismissed_tips->pdata + start,
                                p->dismissed_tips->len - start);
+    if (p->anticipate_pay_now->len)
+        g_key_file_set_string_list(k, GROUP, "antecipar_com_a_conta", (const char *const *)p->anticipate_pay_now->pdata, p->anticipate_pay_now->len);
     gsize len = 0;
     g_autofree char *data = g_key_file_to_data(k, &len, NULL);
     if (!g_file_set_contents_full(p->path, data, (gssize)len, G_FILE_SET_CONTENTS_CONSISTENT, 0600, error)) return FALSE;
@@ -174,6 +179,7 @@ void prefs_free(Prefs *p) {
     g_free(p->auto_backup_file);
     g_free(p->auto_backup_error);
     g_ptr_array_unref(p->dismissed_tips);
+    g_ptr_array_unref(p->anticipate_pay_now);
     g_free(p->path);
     g_free(p);
 }
@@ -190,6 +196,17 @@ void prefs_dismiss_tip(Prefs *p, const char *id) {
 void prefs_restore_tip(Prefs *p, const char *id) {
     for (guint i = 0; i < p->dismissed_tips->len; i++)
         if (strcmp(p->dismissed_tips->pdata[i], id) == 0) { g_ptr_array_remove_index(p->dismissed_tips, i); return; }
+}
+
+gboolean prefs_anticipate_pay_now(const Prefs *p, const char *card_id) {
+    return g_ptr_array_find_with_equal_func(p->anticipate_pay_now, card_id, g_str_equal, NULL);
+}
+
+void prefs_set_anticipate_pay_now(Prefs *p, const char *card_id, gboolean on) {
+    guint i;
+    gboolean has = g_ptr_array_find_with_equal_func(p->anticipate_pay_now, card_id, g_str_equal, &i);
+    if (on && !has) g_ptr_array_add(p->anticipate_pay_now, g_strdup(card_id));
+    else if (!on && has) g_ptr_array_remove_index(p->anticipate_pay_now, i);
 }
 
 gboolean pin_valid_format(const char *pin) {

@@ -13,6 +13,7 @@
 #include "theme.h"
 #include "widgets.h"
 #include "core/finance.h"
+#include "core/goals.h"
 #include <string.h>
 
 /* ---------------------------------------------------------------- moldura comum */
@@ -37,6 +38,7 @@ static void snapshot_walk(GtkWidget *w, GString *out) {
         if (ADW_IS_COMBO_ROW(c)) g_string_append_printf(out, "c%u|", adw_combo_row_get_selected(ADW_COMBO_ROW(c)));
         else if (ADW_IS_SWITCH_ROW(c)) g_string_append_printf(out, "s%d|", adw_switch_row_get_active(ADW_SWITCH_ROW(c)));
         else if (ADW_IS_SPIN_ROW(c)) g_string_append_printf(out, "n%g|", adw_spin_row_get_value(ADW_SPIN_ROW(c)));
+        else if (GTK_IS_CHECK_BUTTON(c)) g_string_append_printf(out, "k%d|", gtk_check_button_get_active(GTK_CHECK_BUTTON(c)));
         else if (GTK_IS_TOGGLE_BUTTON(c)) g_string_append_printf(out, "t%d|", gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(c)));
         else if (GTK_IS_EDITABLE(c) && !GTK_IS_TEXT(c)) {
             g_string_append_printf(out, "e%s|", gtk_editable_get_text(GTK_EDITABLE(c)));
@@ -671,6 +673,9 @@ static void on_date_changed(GtkEditable *ed, TxEd *e) {
     tx_set_paid(e, ops_default_paid(d, APP->today));
 }
 
+static void anticipate_open(gpointer p);
+static Cents typed_money(GtkWidget *row);
+
 void editor_tx(Kind kind, const char *id) { editor_tx_on(kind, id ? DAY_NONE : APP->today, id); }
 
 /* categoria já escolhida num lançamento novo (ex.: "Nova dívida" abre em Dívidas) */
@@ -689,7 +694,7 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     Tx *tx = id ? app_tx(s, id) : NULL;
     /* transferência e reserva para meta têm editor próprio: o par e a meta mudam juntos */
     if (tx && tx_is_transfer(tx)) { editor_transfer(tx->transfer_id); return; }
-    if (tx && tx_is_goal(tx) && app_goal(s, tx->goal_id)) { editor_goal(tx->goal_id); return; }
+    if (tx && tx_is_goal(tx)) { goal_move_sheet(tx->id); return; }
     TxEd *e = g_new0(TxEd, 1);
     e->id = tx ? g_strdup(tx->id) : NULL;
     e->payment = tx && tx_is_payment(tx);
@@ -832,6 +837,10 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     e->more_btn = gtk_button_new();
     gtk_widget_add_css_class(e->more_btn, "fin-white");
     w_add(pills, e->more_btn);
+    if (tx && tx_is_card(tx)) {
+        g_autoptr(GPtrArray) fut = ops_future_parcels(s, tx->id, APP->today);
+        if (fut->len) w_add(pills, w_button("Antecipar parcelas", "credit-card", "fin-white", anticipate_open, e, NULL));
+    }
     if (!tx && !e->payment) {
         /* atalho: preencher a partir de uma fatura em PDF, linha digitável do boleto ou Pix copia e cola (FATURAS.md) */
         e->bill = w_button("Ler fatura ou boleto", "receipt-long", "fin-white", tx_open_bill, e, NULL);
@@ -895,22 +904,212 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     frame_present(f, tx ? NULL : e->value);
 }
 
+/* ================================================================ antecipar parcelas (ANTECIPAR.md) */
+
+typedef struct {
+    Frame *f, *from; /* from = o formulário da compra, que fecha junto */
+    char *id, *card;
+    GtkWidget *big, *count, *discount, *now, *account;
+} AntEd;
+static void ant_ed_free(AntEd *e) { g_free(e->id); g_free(e->card); g_free(e); }
+
+static void ant_update(AntEd *e) {
+    const AppState *s = APP->state;
+    g_autoptr(GPtrArray) fut = ops_future_parcels(s, e->id, APP->today);
+    const Card *c = app_card(s, e->card);
+    if (!fut->len || !c) return;
+    int n = CLAMP((int)adw_spin_row_get_value(ADW_SPIN_ROW(e->count)), 1, (int)fut->len);
+    Cents sum = 0, off = typed_money(e->discount);
+    for (guint i = fut->len - n; i < fut->len; i++) sum += ((Tx *)fut->pdata[i])->value;
+    if (off < 0 || off >= sum) off = 0;
+    gboolean now = row_switch_get(e->now);
+    g_autofree char *inv = br_month_year(invoice_ym(c, APP->today));
+    g_autofree char *label = now ? g_strdup("Sai da conta hoje") : g_strdup_printf("Na fatura de %s", inv);
+    g_autofree char *v = app_money(sum - off), *ms = app_money(sum), *mo = app_money(off);
+    g_autofree char *sub = off > 0 ? g_strdup_printf("%s − %s de desconto", ms, mo) : NULL;
+    w_clear(e->big);
+    w_add(e->big, w_giant(label, v, sub, 56, TRUE));
+    const Tx *a = fut->pdata[fut->len - n], *z = fut->pdata[fut->len - 1];
+    g_autofree char *which = a->parcel_n <= 0 ? g_strdup_printf("%d de %u", n, fut->len)
+        : n == 1 ? g_strdup_printf("Parcela %d de %d · %s", z->parcel_n, z->parcel_total, ms)
+                 : g_strdup_printf("Parcelas %d a %d de %d · %s", a->parcel_n, z->parcel_n, z->parcel_total, ms);
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(e->count), which);
+    g_autofree char *ns = now ? g_strdup("Sai da conta hoje e o limite do cartão volta.")
+                              : g_strdup_printf("Fica na fatura de %s e sai da conta quando você pagar a fatura.", inv);
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(e->now), ns);
+    gtk_widget_set_visible(e->account, now && s->accounts->len > 1);
+}
+
+static void ant_changed(GtkWidget *w, AntEd *e) { (void)w; ant_update(e); }
+static void ant_notify(GObject *o, GParamSpec *p, AntEd *e) { (void)o; (void)p; ant_update(e); }
+
+static void ant_save(GtkButton *b, AntEd *e) {
+    (void)b;
+    if (e->f->closing) return;
+    gboolean now = row_switch_get(e->now);
+    int n = (int)adw_spin_row_get_value(ADW_SPIN_ROW(e->count));
+    OpErr err;
+    gboolean ok = ops_anticipate_parcels(APP->state, e->id, n, row_text(e->discount), APP->today, now, account_at(row_combo_get(e->account)), &err);
+    if (!ok) { dlg_notice(err.title, err.msg); return; }
+    prefs_set_anticipate_pay_now(APP->prefs, e->card, now);
+    prefs_save(APP->prefs, NULL);
+    frame_close(e->from);
+    apply(e->f, TRUE, NULL, n == 1 ? "Parcela antecipada" : "Parcelas antecipadas");
+}
+
+/* aberto pelo formulário de uma compra parcelada no cartão */
+static void anticipate_open(gpointer p) {
+    TxEd *t = p;
+    g_autofree char *cur = frame_snapshot(t->f);
+    if (strcmp(cur, t->f->initial)) {
+        dlg_notice("Salve as mudanças antes", "Este lançamento tem mudanças que ainda não foram salvas. Salve ou descarte e abra de novo para antecipar as parcelas.");
+        return;
+    }
+    const AppState *s = APP->state;
+    const Tx *tx = app_tx(s, t->id);
+    g_autoptr(GPtrArray) fut = ops_future_parcels(s, t->id, APP->today);
+    const Card *c = tx ? app_card(s, tx->card_id) : NULL;
+    if (!fut->len || !c) return;
+    AntEd *e = g_new0(AntEd, 1);
+    e->from = t->f;
+    e->id = g_strdup(tx->id);
+    e->card = g_strdup(c->id);
+    g_autofree char *name = text_clean_parcel(tx->desc);
+    g_autofree char *sub = g_strdup_printf("%s · %s. Como no app do banco: as últimas parcelas vão para a fatura aberta e o desconto entra junto.", name, c->name);
+    Frame *f = e->f = frame_new("Antecipar parcelas", sub, "Antecipar", GROUND_CARD);
+    g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)ant_ed_free);
+    e->big = w_vbox(0);
+    w_add(f->content, e->big);
+    GtkWidget *g = group(f->content, NULL);
+    e->count = adw_spin_row_new_with_range(1, fut->len, 1);
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->count), "Parcelas a antecipar");
+    adw_spin_row_set_value(ADW_SPIN_ROW(e->count), fut->len);
+    gadd(g, e->count);
+    e->discount = row_entry("Desconto recebido (R$)", "", 20);
+    gadd(g, e->discount);
+    w_add(f->content, w_label_wrap("O app do banco mostra o desconto ao antecipar. Ele entra como estorno no cartão, na mesma categoria. Deixe em branco se não teve desconto.",
+                                   "fin-sub caption"));
+    g = group(f->content, NULL);
+    /* lembra a última escolha neste cartão: em alguns bancos sai da conta na hora; na maioria vai para a fatura */
+    e->now = row_switch("Pagar agora com o saldo da conta", "", prefs_anticipate_pay_now(APP->prefs, c->id));
+    gadd(g, e->now);
+    g_autoptr(GPtrArray) an = account_names();
+    e->account = row_combo("Pago com a conta", (const char *const *)an->pdata, (int)an->len, index_of_account(tx->account_id));
+    gadd(g, e->account);
+    ant_update(e);
+    g_signal_connect(e->count, "notify::value", G_CALLBACK(ant_notify), e);
+    g_signal_connect(e->now, "notify::active", G_CALLBACK(ant_notify), e);
+    g_signal_connect(e->discount, "changed", G_CALLBACK(ant_changed), e);
+    g_signal_connect(f->save, "clicked", G_CALLBACK(ant_save), e);
+    frame_present(f, e->discount);
+}
+
 /* ================================================================ meta */
 
-typedef struct { Frame *f; char *id; GtkWidget *name, *target, *move, *deadline, *monthly, *from, *account; } GoalEd;
+typedef struct {
+    Frame *f;
+    char *id;
+    GtkWidget *name, *target, *move, *deadline, *monthly, *account;
+    GtkWidget *inside, *outside; /* onde você guarda */
+    GtkWidget *from;             /* só ao editar: o valor de "Guardar ou retirar agora" passa pela conta */
+    GtkWidget *move_note, *end_box, *end_value, *end_note;
+} GoalEd;
 static void goal_ed_free(GoalEd *e) { g_free(e->id); g_free(e); }
+
+static Cents typed_money(GtkWidget *row) {
+    Cents v;
+    return row && money_parse(row_text(row), &v) ? v : 0;
+}
+
+static gboolean goal_ed_outside(GoalEd *e) { return gtk_check_button_get_active(GTK_CHECK_BUTTON(e->outside)); }
+
+static const Account *goal_ed_account(GoalEd *e) {
+    const Account *a = app_account(APP->state, account_at(row_combo_get(e->account)));
+    return a ? a : APP->state->accounts->pdata[0];
+}
+
+/* textos que dependem do que foi digitado: para onde vai o valor e quando a meta termina */
+static void goal_ed_update(GoalEd *e) {
+    const AppState *s = APP->state;
+    const Goal *g = e->id ? app_goal(s, e->id) : NULL;
+    gboolean out = goal_ed_outside(e);
+    Cents mv = typed_money(e->move), target = typed_money(e->target), monthly = typed_money(e->monthly);
+    gtk_widget_set_visible(e->account, s->accounts->len > 1 && (!out || (e->from && mv != 0 && row_switch_get(e->from))));
+    if (e->from) {
+        gboolean from = row_switch_get(e->from);
+        gtk_widget_set_visible(e->from, mv != 0);
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->from), mv < 0 ? "Devolver para a conta" : "Tirar da conta");
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(e->from), !from ? "Só o valor guardado na meta muda; o saldo da conta continua igual."
+                                    : mv < 0 ? "O valor volta para o saldo da conta." : "O valor sai do saldo da conta, mas não conta como despesa.");
+    }
+    if (e->move_note) {
+        g_autofree char *t = out ? g_strdup("A meta já começa com esse valor.")
+                                 : g_strdup_printf("Esse valor sai de %s ao criar a meta.", goal_ed_account(e)->name);
+        gtk_label_set_text(GTK_LABEL(e->move_note), t);
+        gtk_widget_set_visible(e->move_note, mv > 0);
+    }
+    Cents begin = g ? g->saved : MAX(0, mv);
+    Day dl;
+    if (!row_date_get(e->deadline, &dl)) dl = DAY_NONE;
+    GoalPlan p = {.eta = YM_NONE};
+    if (target > begin && monthly > 0) {
+        Goal *draft = g ? goal_copy(g) : goal_new("", "", target, begin, dl, monthly);
+        draft->target = target;
+        draft->monthly = monthly;
+        draft->deadline = dl;
+        /* numa meta nova, o valor inicial já conta como guardado neste mês */
+        p = g ? goal_plan_in(s, draft, APP->today) : goal_plan_now(draft, APP->today, MIN(MAX(0, monthly - begin), target - begin));
+        goal_free(draft);
+    }
+    gtk_widget_set_visible(e->end_box, p.eta != YM_NONE);
+    if (p.eta != YM_NONE) {
+        g_autofree char *when = br_month_year(p.eta), *mm = money_fmt(monthly);
+        g_autofree char *note = out ? g_strdup_printf("%sMarcar o mês não mexe no saldo.", p.late ? "Passa do prazo. " : "")
+                                    : g_strdup_printf("%sCada mês marcado tira %s do saldo.", p.late ? "Passa do prazo. " : "", mm);
+        gtk_label_set_text(GTK_LABEL(e->end_value), when);
+        gtk_label_set_text(GTK_LABEL(e->end_note), note);
+    }
+}
+
+static void goal_ed_changed(GtkWidget *w, GoalEd *e) { (void)w; goal_ed_update(e); }
+static void goal_ed_notify(GObject *o, GParamSpec *p, GoalEd *e) { (void)o; (void)p; goal_ed_update(e); }
+static void goal_ed_place(GtkCheckButton *b, GoalEd *e) {
+    (void)b;
+    /* como no Android: guardar por fora desliga "Tirar da conta", e voltar para a conta liga */
+    if (e->from) adw_switch_row_set_active(ADW_SWITCH_ROW(e->from), !goal_ed_outside(e));
+    goal_ed_update(e);
+}
+
+static void goal_commit(gpointer p) {
+    GoalEd *e = p;
+    Day dl;
+    if (!row_date_get(e->deadline, &dl)) return;
+    gboolean out = goal_ed_outside(e), from = e->from ? row_switch_get(e->from) : !out;
+    OpErr err;
+    gboolean ok = ops_save_goal_full(APP->state, e->id, row_text(e->name), row_text(e->target), row_text(e->move), dl, row_text(e->monthly),
+                                     from, goal_ed_account(e)->id, APP->today, out, &err);
+    gboolean fresh = e->id == NULL;
+    if (!apply(e->f, ok, &err, fresh ? "Meta criada" : "Meta atualizada")) return;
+    /* meta nova: abre a janela dela, com os meses para marcar */
+    if (fresh) goal_sheet(((Goal *)APP->state->goals->pdata[APP->state->goals->len - 1])->id);
+}
 
 static void goal_save(GtkButton *b, GoalEd *e) {
     (void)b;
     if (e->f->closing) return;
     Day dl;
     if (!row_date_get(e->deadline, &dl)) { dlg_notice("Revise os dados", "Prazo inválido. Use DD/MM/AAAA ou deixe em branco."); return; }
-    OpErr err;
-    /* "Tirar da conta" (Android 1.7): o que for guardado sai da conta escolhida (ou volta para ela, ao retirar) */
-    gboolean from = e->from && row_switch_get(e->from);
-    gboolean ok = ops_save_goal_ex(APP->state, e->id, row_text(e->name), row_text(e->target), e->move ? row_text(e->move) : "", dl,
-                                   row_text(e->monthly), from, from ? account_at(row_combo_get(e->account)) : NULL, APP->today, &err);
-    apply(e->f, ok, &err, e->id ? "Meta atualizada" : "Meta criada");
+    Cents first = !e->id && !goal_ed_outside(e) ? typed_money(e->move) : 0;
+    if (first <= 0) { goal_commit(e); return; }
+    /* o valor inicial sai da conta na hora: confirma, e avisa quando ele não cabe */
+    const Account *a = goal_ed_account(e);
+    Cents balance = account_balance(APP->state, a), spare = goal_spare(APP->state, a->id, APP->today);
+    g_autofree char *mv = app_money(first), *title = g_strdup_printf("Guardar %s agora?", mv);
+    g_autofree char *miss = app_money(first > balance ? first - balance : first - spare);
+    g_autofree char *warn = first > balance ? g_strdup_printf(" A conta ficaria negativa em %s.", miss)
+                            : first > spare ? g_strdup_printf(" Vão faltar %s para as contas que ainda vencem neste mês.", miss) : g_strdup("");
+    g_autofree char *msg = g_strdup_printf("O valor sai de %s e vai para a meta.%s", a->name, warn);
+    dlg_confirm(title, msg, "Guardar e criar", first > balance, goal_commit, e, NULL);
 }
 
 static void goal_del(gpointer p) { DelCtx *d = p; ops_delete_goal(APP->state, d->id, APP->today); app_commit(); frame_close(d->f); app_toast("Meta excluída"); }
@@ -919,16 +1118,19 @@ static void goal_delete(GtkButton *b, GoalEd *e) {
     (void)b;
     Goal *g = app_goal(APP->state, e->id);
     if (!g) return;
-    g_autofree char *msg = g_strdup_printf("Excluir a meta “%s”?", g->name);
+    Cents back = ops_goal_from_accounts(APP->state, e->id);
+    g_autofree char *mb = app_money(back);
+    g_autofree char *msg = back > 0 ? g_strdup_printf("Excluir a meta “%s”? %s que saíram das contas para ela voltam para a conta.", g->name, mb)
+                                    : g_strdup_printf("Excluir a meta “%s”?", g->name);
     DelCtx *d = g_new0(DelCtx, 1);
     d->id = g_strdup(e->id);
     d->f = e->f;
     dlg_confirm("Excluir meta", msg, "Excluir", TRUE, goal_del, d, del_ctx_free);
 }
 
-void editor_goal(const char *id) { editor_goal_pre(id, NULL, 0, 0); }
+void editor_goal(const char *id) { editor_goal_pre(id, NULL, 0, 0, 0); }
 
-void editor_goal_pre(const char *id, const char *pre_name, Cents pre_target, Cents pre_monthly) {
+void editor_goal_pre(const char *id, const char *pre_name, Cents pre_target, Cents pre_monthly, Cents pre_start) {
     Goal *g = id ? app_goal(APP->state, id) : NULL;
     GoalEd *e = g_new0(GoalEd, 1);
     e->id = g ? g_strdup(g->id) : NULL;
@@ -948,25 +1150,55 @@ void editor_goal_pre(const char *id, const char *pre_name, Cents pre_target, Cen
     e->target = row_entry("Valor da meta (R$)", g ? money_input(g->target, b1) : pre_target > 0 ? money_input(pre_target, b1) : "", 20);
     gadd(gr, e->name);
     gadd(gr, e->target);
-    if (g) {
-        e->move = row_entry("Guardar ou retirar agora (R$)", "", 20);
-        gtk_widget_set_tooltip_text(e->move, "Ex.: 100 ou -50");
-        gadd(gr, e->move);
-        e->from = row_switch("Tirar da conta", "O valor sai do saldo da conta (ou volta para ela, ao retirar), sem contar como despesa", TRUE);
-        gadd(gr, e->from);
-        g_autoptr(GPtrArray) an = account_names();
-        e->account = row_combo("Conta", (const char *const *)an->pdata, (int)an->len, 0);
-        gadd(gr, e->account);
-        g_object_bind_property(e->from, "active", e->account, "visible", G_BINDING_SYNC_CREATE);
-    }
-    e->deadline = row_date("Prazo (opcional)", g ? g->deadline : DAY_NONE, TRUE);
-    e->monthly = row_entry("Contribuição mensal planejada (opcional)",
+    e->monthly = row_entry("Guardar por mês (R$, opcional)",
                            g && g->monthly > 0 ? money_input(g->monthly, b2) : !g && pre_monthly > 0 ? money_input(pre_monthly, b2) : "", 20);
-    gadd(gr, e->deadline);
+    e->deadline = row_date("Prazo (opcional)", g ? g->deadline : DAY_NONE, TRUE);
     gadd(gr, e->monthly);
+    gadd(gr, e->deadline);
+
+    GtkWidget *gw = group(f->content, "Onde você guarda");
+    const AppState *s = APP->state;
+    gboolean out = g && g->outside;
+    const char *acc = g ? goal_account(s, g)->id : ((Account *)s->accounts->pdata[0])->id;
+    g_autofree char *in_title = s->accounts->len > 1 ? g_strdup("Sai da conta") : g_strdup_printf("Sai de %s", ((Account *)s->accounts->pdata[0])->name);
+    e->inside = row_choice(gw, NULL, in_title, "Ao marcar o mês, o valor sai do saldo.", !out);
+    e->outside = row_choice(gw, e->inside, "Guardo por fora", "Cofrinho ou outro banco. O saldo não muda.", out);
+    g_autoptr(GPtrArray) an = account_names();
+    e->account = row_combo("Conta", (const char *const *)an->pdata, (int)an->len, index_of_account(acc));
+    gadd(gw, e->account);
+
+    char b3[32];
+    GtkWidget *gm = group(f->content, NULL);
+    e->move = row_entry(g ? "Guardar ou retirar agora (R$)" : "Começar com (R$, opcional)", !g && pre_start > 0 ? money_input(pre_start, b3) : "", 20);
+    if (g) gtk_widget_set_tooltip_text(e->move, "Ex.: 100 ou -50");
+    gadd(gm, e->move);
+    if (g) {
+        e->from = row_switch("Tirar da conta", "", !out);
+        gadd(gm, e->from);
+        g_signal_connect(e->from, "notify::active", G_CALLBACK(goal_ed_notify), e);
+    } else {
+        e->move_note = w_label_wrap("", "fin-sub caption");
+        w_add(f->content, e->move_note);
+    }
+
+    e->end_box = w_vbox(0);
+    w_classes(e->end_box, "fin-tile orange");
+    e->end_value = w_label("", "fin-value");
+    e->end_note = w_label_wrap("", "fin-sub caption");
+    w_add(e->end_box, w_label("Termina em", "fin-sub"));
+    w_add(e->end_box, e->end_value);
+    w_add(e->end_box, e->end_note);
+    w_add(f->content, e->end_box);
+
+    GtkWidget *typed[] = {e->target, e->monthly, e->move};
+    for (guint i = 0; i < G_N_ELEMENTS(typed); i++) g_signal_connect(typed[i], "changed", G_CALLBACK(goal_ed_changed), e);
+    g_signal_connect(e->deadline, "changed", G_CALLBACK(goal_ed_changed), e);
+    g_signal_connect(e->outside, "toggled", G_CALLBACK(goal_ed_place), e);
+    g_signal_connect(e->account, "notify::selected", G_CALLBACK(goal_ed_notify), e);
+    goal_ed_update(e);
     g_signal_connect(f->save, "clicked", G_CALLBACK(goal_save), e);
     if (g) g_signal_connect(delete_button(f, "Excluir meta"), "clicked", G_CALLBACK(goal_delete), e);
-    frame_present(f, g ? e->move : e->name);
+    frame_present(f, g ? NULL : e->name);
 }
 
 /* ================================================================ transferência entre contas (Android 1.13) */
@@ -1039,15 +1271,22 @@ void editor_transfer(const char *transfer_id) {
 
 /* ================================================================ conta */
 
-typedef struct { Frame *f; char *id; GtkWidget *name, *initial; } AccEd;
+typedef struct { Frame *f; char *id; GtkWidget *name, *initial, *total; } AccEd;
 static void acc_ed_free(AccEd *e) { g_free(e->id); g_free(e); }
 
 static void acc_save(GtkButton *b, AccEd *e) {
     (void)b;
     if (e->f->closing) return;
     OpErr err;
-    gboolean ok = ops_save_account(APP->state, e->id, row_text(e->name), row_text(e->initial), &err);
+    gboolean ok = ops_save_account_ex(APP->state, e->id, row_text(e->name), row_text(e->initial), row_switch_get(e->total), &err);
     apply(e->f, ok, &err, e->id ? "Conta atualizada" : "Conta criada");
+}
+
+static void acc_total_changed(GObject *o, GParamSpec *p, gpointer u) {
+    (void)p; (void)u;
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(o), adw_switch_row_get_active(ADW_SWITCH_ROW(o))
+        ? "O saldo desta conta entra no Saldo atual e no Previsto do Início."
+        : "Isolada: o saldo desta conta fica fora do Saldo atual e do Previsto do Início. Ela continua em Meu dinheiro, e os lançamentos dela contam normalmente.");
 }
 
 static void acc_del(gpointer p) {
@@ -1088,6 +1327,14 @@ void editor_account(const char *id) {
     e->initial = row_entry("Saldo inicial (R$)", a ? money_input(a->initial, b1) : "0,00", 20);
     gadd(g, e->name);
     gadd(g, e->initial);
+    /* conta isolada (SALDO-ISOLADO.md): só muda a soma, nada nos lançamentos */
+    GtkWidget *gt = group(f->content, NULL);
+    e->total = row_switch("Contar no Saldo atual", "", !a || a->in_total);
+    gadd(gt, e->total);
+    g_signal_connect(e->total, "notify::active", G_CALLBACK(acc_total_changed), NULL);
+    acc_total_changed(G_OBJECT(e->total), NULL, NULL);
+    w_add(f->content, w_label_wrap("Bom para reserva, investimento, vale-refeição ou dinheiro de outra pessoa. Ligar de novo volta a somar, sem mudar nada. "
+                                   "Para juntar com um objetivo, use as metas.", "fin-sub caption"));
     g_signal_connect(f->save, "clicked", G_CALLBACK(acc_save), e);
     if (a && APP->state->accounts->len > 1) g_signal_connect(delete_button(f, "Excluir conta"), "clicked", G_CALLBACK(acc_delete), e);
     frame_present(f, e->name);
