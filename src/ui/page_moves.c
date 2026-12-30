@@ -2,15 +2,16 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Lançamentos: chave Lista | Calendário no alto.
- * Lista: ‹ mês › com "Período e filtros", busca, filtros de um toque (Todos, Receitas, Despesas,
- * Pendentes) e o resumo do período à esquerda; os lançamentos agrupados por dia, com o saldo do dia,
- * à direita. Em janelas estreitas o painel fica acima da lista e pode ser recolhido.
- * Em janelas largas (1.4.0): período, busca e filtros numa barra no alto; a lista no meio; à direita o
- * resumo do período, os pendentes (com "Pagar"/"Receber") e a área para soltar uma fatura em PDF.
+ * Lista: ‹ mês › com "Período e filtros", busca, filtros de um toque (Todos, Receitas, Despesas, Pendentes), os
+ * lançamentos num painel, agrupados por dia, e o resultado do período como número gigante.
+ * Janelas largas: filtros numa barra no alto e, à direita, o resultado, os pendentes (com "Pagar"/"Receber") e a
+ * área para soltar uma fatura em PDF. Médias: filtros e resultado à esquerda. Estreitas: mês e resultado acima da
+ * lista, com a busca recolhida.
  * Calendário: page_calendar.c.
  */
 #include "pages.h"
 #include "core/features.h"
+#include "ground.h"
 #include "widgets.h"
 #include "core/finance.h"
 #include "core/period.h"
@@ -22,8 +23,8 @@ static struct {
     GtkWidget *root, *stack, *view_list, *view_cal, *view_sw;
     GtkWidget *body, *left, *panel, *panel_rev, *panel_toggle, *panel_sw, *list_sw;
     /* janelas largas: barra de filtros no alto e coluna à direita */
-    GtkWidget *listpage, *filterbar, *side, *side_sw, *pend, *pbar, *chips, *csv;
-    gboolean wide_mode;
+    GtkWidget *listpage, *filterbar, *side, *side_sw, *pend, *pbar, *chips, *csv, *lbox;
+    int mode; /* 0 = ainda não montado; senão, Layout + 1 (as duas larguras maiores contam como uma) */
     GtkWidget *period_label, *tune, *search;
     GtkWidget *chip_all, *chip_inc, *chip_exp, *chip_pend;
     GtkWidget *totals; /* recalculado */
@@ -86,7 +87,7 @@ static void do_toggle(gpointer id) {
 }
 
 /* confirmar pede confirmação e oferece Desfazer logo depois */
-static void toggle_paid(gpointer id) {
+void tx_toggle_paid(gpointer id) {
     Tx *t = app_tx(APP->state, id);
     if (!t || !ops_can_toggle_paid(t)) return;
     const char *action = t->kind == KIND_INCOME ? "recebido" : "pago";
@@ -97,9 +98,8 @@ static void toggle_paid(gpointer id) {
 }
 
 /* Linha de lançamento. [with_date]: FALSE quando o dia já aparece no título do grupo (lista por dia e calendário). */
-GtkWidget *tx_row_full(const Tx *t, gboolean with_date) {
+static GtkWidget *tx_row_build(const Tx *t, gboolean with_date, gboolean wide) {
     const AppState *s = APP->state;
-    gboolean wide = APP->layout >= LAYOUT_WIDE;
     gboolean late;
     const char *status = tx_status(t, &late);
     g_autofree char *where = NULL;
@@ -109,9 +109,10 @@ GtkWidget *tx_row_full(const Tx *t, gboolean with_date) {
     GtkWidget *row = w_hbox(12);
     gtk_widget_add_css_class(row, "fin-row");
     w_add(row, w_category_glyph(t->category));
-    GtkWidget *texts = w_vbox(2);
+    GtkWidget *texts = w_vbox(0);
     gtk_widget_set_hexpand(texts, TRUE);
-    w_add(texts, w_label(t->desc, "heading"));
+    gtk_widget_set_valign(texts, GTK_ALIGN_CENTER);
+    w_add(texts, w_label(t->desc, "fin-item"));
     char sd[11];
     /* lançamento realizado em outro dia: mostra também a data prevista original */
     g_autofree char *l2 = t->paid && t->scheduled_date != DAY_NONE ? g_strdup_printf("%s · %s · previsto %s", t->category, where, day_br(t->scheduled_date, sd))
@@ -130,14 +131,14 @@ GtkWidget *tx_row_full(const Tx *t, gboolean with_date) {
             gtk_widget_set_size_request(dl, 96, -1);
             w_add(row, dl);
         }
-        GtkWidget *sl = w_label(status, late ? "fin-late" : "fin-muted");
+        GtkWidget *sl = w_label(status, late ? "fin-late caption" : "fin-muted caption");
         gtk_widget_set_size_request(sl, 130, -1);
         w_add(row, sl);
     }
     /* estorno: valor negativo numa despesa do cartão, mostrado como crédito (+) */
     g_autofree char *v = app_money(tx_is_refund(t) ? -t->value : t->value);
     g_autofree char *vs = g_strdup_printf("%s %s", t->kind == KIND_EXPENSE && !tx_is_refund(t) ? "−" : "+", v);
-    GtkWidget *vl = w_label(vs, !tx_is_flow(t) ? "fin-money fin-muted" : t->kind == KIND_EXPENSE ? "fin-money fin-red" : "fin-money fin-green");
+    GtkWidget *vl = w_label(vs, !tx_is_flow(t) ? "fin-money fin-muted" : t->kind == KIND_EXPENSE && !tx_is_refund(t) ? "fin-money" : "fin-money fin-green");
     gtk_label_set_xalign(GTK_LABEL(vl), 1);
     gtk_widget_set_size_request(vl, wide ? 140 : 110, -1);
     gtk_label_set_ellipsize(GTK_LABEL(vl), PANGO_ELLIPSIZE_NONE);
@@ -145,20 +146,22 @@ GtkWidget *tx_row_full(const Tx *t, gboolean with_date) {
     if (tx_is_projected(t)) {
         /* recorrência prevista (mês que ainda não chegou): não existe nos dados; abrir leva à recorrência */
         GtkWidget *ic = w_icon("repeat", 20);
-        gtk_widget_set_size_request(ic, 34, -1);
+        gtk_widget_add_css_class(ic, "fin-muted");
+        gtk_widget_set_size_request(ic, 30, -1);
         gtk_widget_set_tooltip_text(ic, "Previsto: o lançamento é criado quando o mês chegar");
         w_add(row, ic);
         g_object_set_data_full(G_OBJECT(row), "rec", g_strdup(t->recurring_id), g_free);
     } else if (!ops_can_toggle_paid(t)) {
         /* compra no cartão ou pagamento de fatura: não alterna pago/pendente */
         GtkWidget *ic = w_icon(tx_is_card(t) ? "credit-card" : "check", 20);
-        gtk_widget_set_size_request(ic, 34, -1);
+        gtk_widget_add_css_class(ic, tx_is_card(t) ? "fin-purple" : "fin-muted");
+        gtk_widget_set_size_request(ic, 30, -1);
         gtk_widget_set_tooltip_text(ic, tx_is_card(t) ? "Compra no cartão: entra na fatura" : "Pagamento de fatura");
         w_add(row, ic);
     } else {
         /* caixa de seleção para leitores de tela: "Paga: Aluguel, desmarcada" (o círculo sozinho não dizia o estado) */
         GtkWidget *chk = w_button_role(GTK_ACCESSIBLE_ROLE_CHECKBOX, NULL, t->paid ? "check" : NULL, t->paid ? "fin-check on" : "fin-check",
-                                       toggle_paid, g_strdup(t->id), g_free);
+                                       tx_toggle_paid, g_strdup(t->id), g_free);
         if (!t->paid) gtk_button_set_label(GTK_BUTTON(chk), "");
         gtk_widget_set_valign(chk, GTK_ALIGN_CENTER);
         g_autofree char *tip = g_strdup_printf("%s: %s", t->kind == KIND_INCOME ? "Recebida" : "Paga", t->desc);
@@ -173,6 +176,8 @@ GtkWidget *tx_row_full(const Tx *t, gboolean with_date) {
     return row;
 }
 
+GtkWidget *tx_row_full(const Tx *t, gboolean with_date) { return tx_row_build(t, with_date, APP->layout >= LAYOUT_WIDE); }
+GtkWidget *tx_row_compact(const Tx *t) { return tx_row_build(t, FALSE, FALSE); }
 GtkWidget *tx_row_new(const Tx *t) { return tx_row_full(t, TRUE); }
 
 /* abre o que a linha representa: o lançamento ou, se for previsto, a recorrência */
@@ -345,6 +350,7 @@ static void open_filters(gpointer u) {
     M.dlg_from = date_field("De", APP->filters.from, dlg_dates_changed, NULL);
     M.dlg_to = date_field("Até", APP->filters.to, dlg_dates_changed, NULL);
     GtkWidget *a = w_vbox(4), *b = w_vbox(4);
+    gtk_widget_add_css_class(c, "fin-over");
     w_add(a, w_label("De", "fin-muted caption"));
     w_add(a, M.dlg_from);
     w_add(b, w_label("Até", "fin-muted caption"));
@@ -365,36 +371,22 @@ static void open_filters(gpointer u) {
     adw_preferences_group_add(ADW_PREFERENCES_GROUP(g), M.dlg_paid);
     w_add(c, g);
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), c);
-    adw_dialog_set_child(d, tv);
+    adw_dialog_set_child(d, fin_ground_new(tv, GROUND_SHEET, GROUND_BLUE));
     g_signal_connect(d, "closed", G_CALLBACK(dlg_closed), NULL);
     adw_dialog_present(d, GTK_WIDGET(APP->window));
 }
 
 /* ---------------------------------------------------------------- resumo do período */
 
-static GtkWidget *sum_col(const char *label, Cents v, const char *cls, const char *sub_label, Cents sub, const char *sub_cls, gboolean show_sub) {
-    GtkWidget *b = w_vbox(3);
-    gtk_widget_set_hexpand(b, TRUE);
-    w_add(b, w_label(label, "fin-muted caption"));
-    GtkWidget *m = w_money(v, cls);
-    gtk_label_set_xalign(GTK_LABEL(m), 0);
-    w_add(b, m);
-    if (show_sub) {
-        w_add(b, w_label(sub_label, "fin-muted caption"));
-        w_add(b, w_money(sub, sub_cls));
-    }
-    return b;
-}
-
 /* Saldo acumulado entre os meses (Android 1.18): o que vem dos meses anteriores e o saldo no fim do período */
 GtkWidget *accumulated_card(void) {
     if (!APP->prefs->accumulate_balance) return NULL;
     Accumulated a;
     accumulated_balance(APP->state, APP->filters.from, APP->filters.to, APP->today, &a);
-    GtkWidget *card = w_card("fin-flat");
+    GtkWidget *card = w_card(NULL);
     gtk_accessible_update_property(GTK_ACCESSIBLE(card), GTK_ACCESSIBLE_PROPERTY_LABEL, "Saldo acumulado", -1);
     w_add(card, w_label(a.closing_forecast ? "Saldo acumulado previsto" : "Saldo acumulado", "fin-muted caption"));
-    GtkWidget *m = w_money(a.closing, a.closing < 0 ? "fin-money-mid fin-red" : "fin-money-mid fin-accent");
+    GtkWidget *m = w_money(a.closing, a.closing < 0 ? "fin-value fin-red" : "fin-value");
     gtk_label_set_xalign(GTK_LABEL(m), 0);
     w_add(card, m);
     GtkWidget *row = w_hbox(8);
@@ -403,7 +395,7 @@ GtkWidget *accumulated_card(void) {
     gtk_widget_set_hexpand(l, TRUE);
     gtk_label_set_xalign(GTK_LABEL(l), 0);
     w_add(row, l);
-    w_add(row, w_money(a.carried, a.carried < 0 ? "fin-red heading" : "heading"));
+    w_add(row, w_money(a.carried, a.carried < 0 ? "fin-red" : NULL));
     w_add(card, row);
     GtkWidget *n = w_label_wrap(a.closing_forecast ? "Saldo das contas previsto para o fim do período, com o saldo inicial, o que sobrou dos meses anteriores e o que ainda está pendente."
                                                    : "Saldo das contas no fim do período, com o saldo inicial e o que sobrou dos meses anteriores.",
@@ -413,43 +405,45 @@ GtkWidget *accumulated_card(void) {
     return card;
 }
 
+/* o resultado do que está na lista: número gigante, o previsto com as pendências, receitas e despesas */
 static void build_totals(void) {
     w_clear(M.totals);
+    const Filters *fl = &APP->filters;
     Flow f = flow_of(M.items);
     Pending p = period_pending(M.items);
     Cents bal = flow_balance(f), forecast = bal + p.to_receive - p.to_pay;
-    gboolean has_pend = p.to_receive > 0 || p.to_pay > 0;
-    GtkWidget *card = w_card("fin-flat");
-    gtk_accessible_update_property(GTK_ACCESSIBLE(card), GTK_ACCESSIBLE_PROPERTY_LABEL, "Resumo do período", -1);
-    GtkWidget *row = w_hbox(10);
-    gtk_box_set_homogeneous(GTK_BOX(row), TRUE);
-    w_add(row, sum_col("Receitas", f.income, "fin-money-mid fin-green", "a receber", p.to_receive, "caption fin-green", p.to_receive > 0));
-    w_add(row, sum_col("Despesas", f.expense, "fin-money-mid fin-red", "a pagar", p.to_pay, "caption fin-red", p.to_pay > 0));
+    GtkWidget *top = w_vbox(0);
+    gtk_widget_add_css_class(top, "fin-over");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(top), GTK_ACCESSIBLE_PROPERTY_LABEL, "Resumo do período", -1);
+    g_autofree char *v = app_money(bal);
     /* "Resultado", não "Saldo": é receitas menos despesas do período; "Saldo" na barra lateral é o dinheiro nas contas */
-    w_add(row, sum_col("Resultado", bal, bal < 0 ? "fin-money-mid fin-red" : "fin-money-mid", "previsto", forecast,
-                       forecast < 0 ? "caption fin-red" : "caption fin-accent", has_pend));
-    w_add(card, row);
-    if (f.income > 0) {
-        /* quanto das receitas as despesas levaram */
-        GtkWidget *bar = w_level((double)f.expense / f.income, f.expense > f.income ? "over" : "red");
-        gtk_widget_set_margin_top(bar, 8);
-        w_add(card, bar);
-    }
-    /* "Depois das despesas, sobraram R$ X." (some com "Ocultar valores") */
+    const char *label = fl->kind >= 0 || fl->paid >= 0 || *fl->query ? "Resultado do que está na lista"
+                        : period_full_month(fl->from, fl->to, NULL) ? "Resultado do mês" : "Resultado do período";
+    GtkWidget *giant = w_giant(label, v, NULL, APP->layout == LAYOUT_XWIDE ? 58 : 48, FALSE);
+    if (bal < 0) gtk_widget_add_css_class(giant, "fin-red");
     if ((f.income > 0 || f.expense > 0) && !app_hidden()) {
         g_autofree char *note = result_text(f);
-        GtkWidget *nl = w_label_wrap(note, "fin-muted caption");
-        gtk_widget_set_margin_top(nl, 6);
-        w_add(card, nl);
+        gtk_widget_set_tooltip_text(giant, note);
     }
-    w_add(M.totals, card);
-    GtkWidget *acc = accumulated_card();
-    if (acc) w_add(M.totals, acc);
+    w_add(top, giant);
+    if (p.to_receive > 0 || p.to_pay > 0) {
+        g_autofree char *fv = app_money(forecast);
+        w_add(top, w_sub_value("Previsto com as pendências:", fv));
+    }
+    GtkWidget *row = w_hbox(10);
+    gtk_box_set_homogeneous(GTK_BOX(row), TRUE);
+    gtk_widget_set_margin_top(row, 12);
+    g_autofree char *vi = app_money(f.income), *ve = app_money(f.expense), *pr = app_money(p.to_receive), *pp = app_money(p.to_pay);
+    g_autofree char *si = p.to_receive > 0 ? g_strdup_printf("%s a receber", pr) : NULL;
+    g_autofree char *se = p.to_pay > 0 ? g_strdup_printf("%s a pagar", pp) : NULL;
+    w_add(row, w_stat("arrow-upward", "green", "Receitas", vi, si));
+    w_add(row, w_stat("arrow-downward", "red", "Despesas", ve, se));
+    w_add(top, row);
+    w_add(M.totals, top);
+    w_add(M.totals, accumulated_card());
 }
 
 /* ---------------------------------------------------------------- pendentes do período (janelas largas) */
-
-static void toggle_paid(gpointer id);
 
 static void build_pending(void) {
     if (!M.pend) return;
@@ -459,7 +453,7 @@ static void build_pending(void) {
         Tx *t = M.items->pdata[i];
         if (!t->paid && !tx_is_projected(t) && ops_can_toggle_paid(t)) g_ptr_array_add(p, t);
     }
-    GtkWidget *card = w_card("fin-flat");
+    GtkWidget *card = w_card(NULL);
     g_autofree char *title = p->len ? g_strdup_printf("Pendentes (%u)", p->len) : g_strdup("Pendentes");
     w_add(card, w_card_head(title, NULL));
     if (!p->len) {
@@ -479,7 +473,7 @@ static void build_pending(void) {
         gtk_widget_set_margin_bottom(row, 4);
         GtkWidget *tx = w_vbox(1);
         gtk_widget_set_hexpand(tx, TRUE);
-        w_add(tx, w_label(t->desc, "heading"));
+        w_add(tx, w_label(t->desc, "fin-item"));
         char d[11];
         gboolean late = t->date < APP->today;
         g_autofree char *when = t->date == APP->today ? g_strdup("Vence hoje") : g_strdup_printf("%s %s", late ? "Atrasada desde" : "Vence em", day_br(t->date, d));
@@ -488,7 +482,7 @@ static void build_pending(void) {
         GtkWidget *mv = w_money(t->value, t->kind == KIND_INCOME ? "fin-green" : NULL);
         gtk_widget_set_valign(mv, GTK_ALIGN_CENTER);
         w_add(row, mv);
-        GtkWidget *b = w_pill(t->kind == KIND_INCOME ? "Receber" : "Pagar", toggle_paid, g_strdup(t->id), g_free);
+        GtkWidget *b = w_button(t->kind == KIND_INCOME ? "Receber" : "Pagar", NULL, "fin-ink", tx_toggle_paid, g_strdup(t->id), g_free);
         gtk_widget_set_valign(b, GTK_ALIGN_CENTER);
         g_autofree char *tip = g_strdup_printf("Marcar “%s” como %s", t->desc, t->kind == KIND_INCOME ? "recebido" : "pago");
         gtk_widget_set_tooltip_text(b, tip);
@@ -530,11 +524,11 @@ static GdkDragAction on_drop_enter(GtkDropTarget *t, double x, double y, gpointe
 static void on_drop_leave(GtkDropTarget *t, gpointer zone) { (void)t; gtk_widget_remove_css_class(zone, "over"); }
 
 static GtkWidget *bill_card(void) {
-    GtkWidget *card = w_card("fin-flat");
+    GtkWidget *card = w_card(NULL);
     GtkWidget *head = w_hbox(12);
     w_add(head, w_icon_tile("receipt-long", "purple", FALSE));
     GtkWidget *t = w_vbox(1);
-    w_add(t, w_label("Ler fatura ou boleto", "heading"));
+    w_add(t, w_label("Ler fatura ou boleto", "fin-strong"));
     w_add(t, w_label_wrap("Valor e vencimento saem do PDF ou do código. Você confere antes de salvar.", "fin-muted caption"));
     gtk_widget_set_hexpand(t, TRUE);
     w_add(head, t);
@@ -545,7 +539,7 @@ static GtkWidget *bill_card(void) {
     GtkWidget *ic = w_icon("upload", 24);
     gtk_widget_add_css_class(ic, "fin-accent");
     w_add(zone, ic);
-    GtkWidget *zl = w_label("Solte o PDF aqui", "heading fin-accent");
+    GtkWidget *zl = w_label("Solte o PDF aqui", "fin-item");
     gtk_label_set_xalign(GTK_LABEL(zl), 0.5);
     w_add(zone, zl);
     GtkWidget *b = w_pill("Escolher PDF ou colar o código", bill_pick, NULL, NULL);
@@ -567,7 +561,7 @@ static GtkWidget *day_head(Day d, GPtrArray *txs) {
     gtk_widget_add_css_class(h, "fin-day-head");
     g_autofree char *t = cal_day_title(d, APP->today);
     g_autofree char *title = d == APP->today ? g_strdup_printf("Hoje · %s", t) : g_strdup(t);
-    GtkWidget *tl = w_label(title, "heading");
+    GtkWidget *tl = w_label(title, "fin-sub fin-strong");
     gtk_widget_set_hexpand(tl, TRUE);
     w_add(h, tl);
     /* saldo do dia pela mesma regra do calendário; só quando há dinheiro das contas no dia */
@@ -577,7 +571,7 @@ static GtkWidget *day_head(Day d, GPtrArray *txs) {
         Cents net = period_cash_net(txs);
         char buf[40];
         g_autofree char *s = g_strdup_printf("%s%s", net > 0 ? "+ " : net < 0 ? "− " : "", money_format(net < 0 ? -net : net, buf));
-        w_add(h, w_label(s, net < 0 ? "heading fin-red" : "heading fin-green"));
+        w_add(h, w_label(s, "fin-muted"));
     }
     return h;
 }
@@ -599,7 +593,12 @@ static void fill_list(guint upto) {
         guint j = M.shown;
         while (j < M.items->len && ((Tx *)M.items->pdata[j])->date == d) g_ptr_array_add(group, M.items->pdata[j++]);
         append_head(d, group);
-        for (guint i = 0; i < group->len; i++) gtk_list_box_append(GTK_LIST_BOX(M.list), tx_row_full(group->pdata[i], FALSE));
+        for (guint i = 0; i < group->len; i++) {
+            GtkWidget *r = gtk_list_box_row_new();
+            if (i) gtk_widget_add_css_class(r, "fin-next");
+            gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(r), tx_row_full(group->pdata[i], FALSE));
+            gtk_list_box_append(GTK_LIST_BOX(M.list), r);
+        }
         M.shown = j;
     }
     gboolean more = M.shown < M.items->len;
@@ -687,37 +686,37 @@ static void move_to(GtkWidget *w, GtkWidget *box) {
     g_object_unref(w);
 }
 
-/* janelas largas: filtros na barra do alto e resumo na coluna da direita; senão, tudo no painel da esquerda */
-static void place_controls(gboolean wide) {
-    if (wide == M.wide_mode && gtk_widget_get_parent(M.pbar)) return;
-    M.wide_mode = wide;
-    if (wide) {
-        move_to(M.pbar, M.filterbar);
-        move_to(M.search, M.filterbar);
-        move_to(M.chips, M.filterbar);
-        gtk_widget_set_size_request(M.pbar, 340, -1);
-        gtk_widget_set_hexpand(M.pbar, FALSE);
-        gtk_widget_set_hexpand(M.search, TRUE);
-        move_to(M.totals, M.side);
-        gtk_box_reorder_child_after(GTK_BOX(M.side), M.totals, NULL);
-    } else {
-        move_to(M.pbar, M.panel);
-        move_to(M.search, M.panel);
-        move_to(M.chips, M.panel);
-        move_to(M.totals, M.panel);
-        gtk_widget_set_size_request(M.pbar, -1, -1);
-        gtk_widget_set_hexpand(M.search, FALSE);
-        g_object_set(M.pbar, "hexpand-set", FALSE, NULL);
-    }
-    gtk_widget_set_visible(M.filterbar, wide);
-    gtk_widget_set_visible(M.side_sw, wide);
-    gtk_widget_set_visible(M.left, !wide);
-    gtk_widget_set_visible(M.csv, wide);
+/* onde fica cada peça: barra no alto e coluna à direita (largas), painel à esquerda (médias) ou acima da lista (estreitas) */
+static void place_controls(void) {
+    gboolean wide = APP->layout >= LAYOUT_WIDE, narrow = APP->layout == LAYOUT_NARROW;
+    int mode = (wide ? LAYOUT_WIDE : APP->layout) + 1;
+    if (mode == M.mode) return;
+    M.mode = mode;
+    GtkWidget *tools = wide ? M.filterbar : M.panel;
+    if (narrow) {
+        move_to(M.pbar, M.left);
+        gtk_box_reorder_child_after(GTK_BOX(M.left), M.pbar, NULL);
+    } else move_to(M.pbar, tools);
+    move_to(M.search, tools);
+    move_to(M.chips, tools);
+    gtk_widget_set_size_request(M.pbar, wide ? 340 : -1, -1);
+    gtk_widget_set_hexpand(M.pbar, !wide);
+    gtk_widget_set_margin_start(M.pbar, narrow ? 24 : 0);
+    gtk_widget_set_margin_end(M.pbar, narrow ? 24 : 0);
+    gtk_widget_set_margin_top(M.pbar, narrow ? 12 : 0);
+    gtk_widget_set_hexpand(M.search, wide);
+    move_to(M.totals, wide ? M.side : narrow ? M.lbox : M.panel);
+    if (wide || narrow) gtk_box_reorder_child_after(GTK_BOX(wide ? M.side : M.lbox), M.totals, NULL);
 }
 
 void page_moves_refresh(void) {
     if (!M.root || !APP->state) return;
-    place_controls(APP->layout >= LAYOUT_WIDE);
+    place_controls();
+    gboolean wide = APP->layout >= LAYOUT_WIDE;
+    gtk_widget_set_visible(M.filterbar, wide);
+    gtk_widget_set_visible(M.side_sw, wide);
+    gtk_widget_set_visible(M.left, !wide);
+    gtk_widget_set_visible(M.csv, wide);
     /* Calendário oculto em Recursos do app: some a chave Lista | Calendário e a lista volta a ser a vista */
     gboolean cal_ok = feature_visible(APP->state, FEATURE_CALENDAR);
     gtk_widget_set_visible(M.view_sw, cal_ok);
@@ -725,8 +724,9 @@ void page_moves_refresh(void) {
     gboolean narrow = APP->layout == LAYOUT_NARROW;
     gtk_orientable_set_orientation(GTK_ORIENTABLE(M.body), narrow ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
     gtk_widget_set_visible(M.panel_toggle, narrow);
-    int pw = APP->layout >= LAYOUT_WIDE ? 380 : 330;
-    gtk_widget_set_size_request(M.left, narrow ? -1 : pw, -1);
+    gtk_widget_set_size_request(M.left, narrow ? -1 : 330, -1);
+    gtk_widget_set_margin_start(M.lbox, narrow ? 24 : wide ? 24 : 12);
+    gtk_widget_set_margin_end(M.lbox, wide ? 12 : 24);
     gtk_widget_set_hexpand(M.left, FALSE);
     gtk_widget_set_vexpand(M.panel_rev, !narrow);
     gtk_widget_set_vexpand(M.panel_sw, !narrow);
@@ -789,7 +789,7 @@ GtkWidget *period_bar_new(void) {
 
 static GtkWidget *chip(const char *label, int which) {
     GtkWidget *b = gtk_toggle_button_new_with_label(label);
-    gtk_widget_add_css_class(b, "fin-pill");
+    gtk_widget_add_css_class(b, "fin-white");
     g_signal_connect(b, "toggled", G_CALLBACK(on_chip), GINT_TO_POINTER(which));
     return b;
 }
@@ -814,27 +814,27 @@ GtkWidget *page_moves_new(void) {
     M.root = w_vbox(0);
 
     /* ---- título e chave Lista | Calendário ---- */
-    GtkWidget *top = w_hbox(10);
-    gtk_widget_set_margin_start(top, 20);
-    gtk_widget_set_margin_end(top, 24);
-    gtk_widget_set_margin_top(top, 16);
-    GtkWidget *title = w_label("Lançamentos", "title-2");
-    gtk_widget_set_hexpand(title, TRUE);
-    w_add(top, title);
-    M.csv = w_button("Exportar CSV", "table-view", "fin-pill", csv_export, NULL, NULL);
+    GtkWidget *acts = w_hbox(8);
+    M.csv = w_button("Exportar CSV", "table-view", "fin-pill inset", csv_export, NULL, NULL);
     gtk_widget_set_tooltip_text(M.csv, "Exportar todos os lançamentos em CSV (Ctrl+E)");
     gtk_widget_set_valign(M.csv, GTK_ALIGN_CENTER);
-    w_add(top, M.csv);
-    GtkWidget *sw = w_hbox(4);
+    w_add(acts, M.csv);
+    GtkWidget *sw = w_hbox(2);
     gtk_widget_add_css_class(sw, "fin-segment");
+    gtk_widget_set_valign(sw, GTK_ALIGN_CENTER);
     gtk_accessible_update_property(GTK_ACCESSIBLE(sw), GTK_ACCESSIBLE_PROPERTY_LABEL, "Modo de exibição", -1);
     M.view_list = view_btn("view-list", "Lista", MOVES_LIST);
     M.view_cal = view_btn("calendar-month", "Calendário", MOVES_CALENDAR);
     gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(M.view_cal), GTK_TOGGLE_BUTTON(M.view_list));
     w_add(sw, M.view_list);
     w_add(sw, M.view_cal);
-    w_add(top, sw);
+    w_add(acts, sw);
     M.view_sw = sw;
+    GtkWidget *top = w_page_head("Lançamentos", NULL, acts);
+    gtk_widget_add_css_class(top, "fin-over");
+    gtk_widget_set_margin_start(top, 24);
+    gtk_widget_set_margin_end(top, 24);
+    gtk_widget_set_margin_top(top, 6);
     w_add(M.root, top);
 
     M.stack = gtk_stack_new();
@@ -842,10 +842,9 @@ GtkWidget *page_moves_new(void) {
     gtk_widget_set_vexpand(M.stack, TRUE);
     w_add(M.root, M.stack);
     M.listpage = w_vbox(0);
-    M.filterbar = w_hbox(12);
-    gtk_widget_add_css_class(M.filterbar, "fin-card");
-    gtk_widget_add_css_class(M.filterbar, "fin-filterbar");
-    gtk_widget_set_margin_start(M.filterbar, 20);
+    M.filterbar = w_hbox(10);
+    gtk_widget_add_css_class(M.filterbar, "fin-over");
+    gtk_widget_set_margin_start(M.filterbar, 24);
     gtk_widget_set_margin_end(M.filterbar, 24);
     gtk_widget_set_margin_top(M.filterbar, 12);
     gtk_accessible_update_property(GTK_ACCESSIBLE(M.filterbar), GTK_ACCESSIBLE_PROPERTY_LABEL, "Período, busca e filtros", -1);
@@ -858,7 +857,8 @@ GtkWidget *page_moves_new(void) {
 
     /* ---- painel ---- */
     GtkWidget *panel = M.panel = w_vbox(12);
-    gtk_widget_set_margin_start(panel, 20);
+    gtk_widget_add_css_class(panel, "fin-over");
+    gtk_widget_set_margin_start(panel, 24);
     gtk_widget_set_margin_end(panel, 12);
     gtk_widget_set_margin_top(panel, 12);
     gtk_widget_set_margin_bottom(panel, 18);
@@ -870,6 +870,7 @@ GtkWidget *page_moves_new(void) {
     w_add(panel, pbar);
 
     M.search = gtk_search_entry_new();
+    gtk_widget_add_css_class(M.search, "fin-search");
     g_object_set(M.search, "placeholder-text", "Buscar descrição ou categoria", NULL);
     gtk_accessible_update_property(GTK_ACCESSIBLE(M.search), GTK_ACCESSIBLE_PROPERTY_LABEL, "Buscar lançamentos (descrição ou categoria)", -1);
     gtk_widget_set_tooltip_text(M.search, "Buscar lançamentos (Ctrl+F)");
@@ -896,11 +897,11 @@ GtkWidget *page_moves_new(void) {
     gtk_revealer_set_reveal_child(GTK_REVEALER(M.panel_rev), TRUE);
 
     GtkWidget *left = M.left = w_vbox(0);
-    M.panel_toggle = gtk_toggle_button_new_with_label("Período, filtros e resumo");
-    gtk_widget_add_css_class(M.panel_toggle, "flat");
-    gtk_widget_set_margin_start(M.panel_toggle, 12);
-    gtk_widget_set_margin_end(M.panel_toggle, 12);
-    gtk_widget_set_margin_top(M.panel_toggle, 6);
+    M.panel_toggle = gtk_toggle_button_new_with_label("Buscar e filtrar");
+    gtk_widget_add_css_class(M.panel_toggle, "fin-white");
+    gtk_widget_set_halign(M.panel_toggle, GTK_ALIGN_START);
+    gtk_widget_set_margin_start(M.panel_toggle, 24);
+    gtk_widget_set_margin_top(M.panel_toggle, 10);
     g_signal_connect(M.panel_toggle, "toggled", G_CALLBACK(toggle_panel), NULL);
     w_add(left, M.panel_toggle);
     w_add(left, M.panel_rev);
@@ -910,9 +911,7 @@ GtkWidget *page_moves_new(void) {
     GtkWidget *right = w_vbox(8);
     gtk_widget_set_hexpand(right, TRUE);
     gtk_widget_set_vexpand(right, TRUE);
-    GtkWidget *lbox = w_vbox(8);
-    gtk_widget_set_margin_start(lbox, 20);
-    gtk_widget_set_margin_end(lbox, 24);
+    GtkWidget *lbox = M.lbox = w_vbox(14);
     gtk_widget_set_margin_top(lbox, 12);
     gtk_widget_set_margin_bottom(lbox, 24);
     M.list = gtk_list_box_new();
@@ -931,7 +930,7 @@ GtkWidget *page_moves_new(void) {
     GtkWidget *eic = w_icon("swap-horiz", 48);
     gtk_widget_add_css_class(eic, "fin-muted");
     w_add(empty, eic);
-    w_add(empty, w_label("Nenhum lançamento neste período", "title-3"));
+    w_add(empty, w_label("Nenhum lançamento neste período", "fin-title"));
     GtkWidget *ed = w_label_wrap("Troque o mês ou ajuste os filtros. Você também pode começar por aqui:", "fin-muted");
     gtk_label_set_justify(GTK_LABEL(ed), GTK_JUSTIFY_CENTER);
     w_add(empty, ed);
@@ -940,13 +939,15 @@ GtkWidget *page_moves_new(void) {
     w_add(eb, w_button("Despesa", "arrow-downward", "fin-pill", empty_expense, NULL, NULL));
     w_add(eb, w_button("Receita", "arrow-upward", "fin-pill", empty_income, NULL, NULL));
     w_add(empty, eb);
-    w_add(lbox, M.list);
-    w_add(lbox, empty);
+    GtkWidget *panel_list = w_card(NULL);
+    w_add(panel_list, M.list);
+    w_add(panel_list, empty);
+    w_add(lbox, panel_list);
     M.more = gtk_button_new_with_label("Mostrar mais");
     gtk_widget_add_css_class(M.more, "fin-pill");
     gtk_widget_set_halign(M.more, GTK_ALIGN_CENTER);
     g_signal_connect(M.more, "clicked", G_CALLBACK(show_more), NULL);
-    w_add(lbox, M.more);
+    w_add(panel_list, M.more);
     GtkWidget *clamp = adw_clamp_new();
     adw_clamp_set_maximum_size(ADW_CLAMP(clamp), 1800);
     adw_clamp_set_tightening_threshold(ADW_CLAMP(clamp), 1800);
@@ -959,7 +960,7 @@ GtkWidget *page_moves_new(void) {
     w_add(M.body, right);
 
     /* ---- coluna da direita (janelas largas) ---- */
-    M.side = w_vbox(16);
+    M.side = w_vbox(14);
     gtk_widget_set_margin_start(M.side, 6);
     gtk_widget_set_margin_end(M.side, 24);
     gtk_widget_set_margin_top(M.side, 12);
@@ -970,7 +971,7 @@ GtkWidget *page_moves_new(void) {
     M.side_sw = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(M.side_sw), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(M.side_sw), M.side);
-    gtk_widget_set_size_request(M.side_sw, 400, -1);
+    gtk_widget_set_size_request(M.side_sw, 402, -1);
     gtk_widget_set_hexpand(M.side_sw, FALSE); /* largura fixa: o espaço que sobra fica com a lista */
     gtk_widget_set_vexpand(M.side_sw, TRUE);
     w_add(M.body, M.side_sw);

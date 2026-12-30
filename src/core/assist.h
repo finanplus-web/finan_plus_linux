@@ -160,6 +160,8 @@ typedef struct {
     char *understood;
     AskParsed *parsed;
     GPtrArray *matches; /* Tx* do estado (sem free func) */
+    gboolean has_value; /* a resposta é um valor em reais (total, maior, média ou resultado) */
+    Cents value;
 } AskAnswer;
 
 extern const char *const ASK_EXAMPLES[6];

@@ -130,7 +130,7 @@ GtkWidget *lock_page_new(void) {
     gtk_widget_set_valign(box, GTK_ALIGN_CENTER);
     gtk_widget_set_vexpand(box, TRUE);
     GtkWidget *logo = gtk_image_new_from_icon_name(APP_ID);
-    gtk_image_set_pixel_size(GTK_IMAGE(logo), 96);
+    gtk_image_set_pixel_size(GTK_IMAGE(logo), 76);
     w_add(box, logo);
     GtkWidget *t = w_label("Finan+", "title-1");
     gtk_label_set_xalign(GTK_LABEL(t), 0.5);
@@ -140,22 +140,21 @@ GtkWidget *lock_page_new(void) {
     w_add(box, s);
     L.dots = w_hbox(12);
     gtk_widget_set_halign(L.dots, GTK_ALIGN_CENTER);
-    gtk_widget_set_margin_top(L.dots, 6);
-    w_add(box, L.dots);
-    GtkWidget *row = w_hbox(8);
-    gtk_widget_set_halign(row, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(L.dots, GTK_ALIGN_CENTER);
+    /* o campo do PIN fica por cima das bolinhas, sem desenho próprio: elas mostram quantos números já foram */
+    GtkWidget *pin = gtk_overlay_new();
+    gtk_widget_set_halign(pin, GTK_ALIGN_CENTER);
+    gtk_widget_set_size_request(pin, 220, 34);
+    gtk_overlay_set_child(GTK_OVERLAY(pin), L.dots);
     L.entry = gtk_password_entry_new();
     g_object_set(L.entry, "placeholder-text", "PIN", "activates-default", FALSE, NULL);
     gtk_editable_set_width_chars(GTK_EDITABLE(L.entry), 12);
     gtk_accessible_update_property(GTK_ACCESSIBLE(L.entry), GTK_ACCESSIBLE_PROPERTY_LABEL, "PIN", -1);
     g_signal_connect(L.entry, "changed", G_CALLBACK(on_changed), NULL);
     g_signal_connect(L.entry, "activate", G_CALLBACK(submit), NULL);
-    w_add(row, L.entry);
-    L.button = gtk_button_new_with_label("Desbloquear");
-    gtk_widget_add_css_class(L.button, "suggested-action");
-    g_signal_connect(L.button, "clicked", G_CALLBACK(submit), NULL);
-    w_add(row, L.button);
-    w_add(box, row);
+    gtk_widget_set_opacity(L.entry, 0);
+    gtk_overlay_add_overlay(GTK_OVERLAY(pin), L.entry);
+    w_add(box, pin);
     L.msg = w_label("", "fin-red");
     gtk_label_set_xalign(GTK_LABEL(L.msg), 0.5);
     gtk_accessible_update_property(GTK_ACCESSIBLE(L.msg), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, "Mensagem", -1);
@@ -163,15 +162,13 @@ GtkWidget *lock_page_new(void) {
     /* teclado numérico (útil em notebooks com tela sensível ao toque) */
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 10);
-    gtk_grid_set_column_spacing(GTK_GRID(grid), 14);
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 20);
     gtk_widget_set_halign(grid, GTK_ALIGN_CENTER);
     const char *keys[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", NULL};
     for (int i = 0; i < 12; i++) {
         if (i == 9) continue;
         GtkWidget *b = keys[i] ? gtk_button_new_with_label(keys[i]) : gtk_button_new_from_icon_name("fin-backspace-symbolic");
-        gtk_widget_add_css_class(b, "circular");
-        gtk_widget_add_css_class(b, "title-3");
-        gtk_widget_set_size_request(b, 64, 64);
+        gtk_widget_add_css_class(b, "fin-key");
         gtk_widget_set_focusable(b, FALSE);
         if (!keys[i]) { gtk_widget_set_tooltip_text(b, "Apagar"); w_a11y_name_from_tooltip(b); }
         g_signal_connect(b, "clicked", G_CALLBACK(key), NULL);
@@ -179,6 +176,12 @@ GtkWidget *lock_page_new(void) {
     }
     gtk_widget_set_margin_top(grid, 6);
     w_add(box, grid);
+    L.button = gtk_button_new_with_label("Desbloquear");
+    gtk_widget_add_css_class(L.button, "suggested-action");
+    gtk_widget_add_css_class(L.button, "fin-unlock");
+    g_signal_connect(L.button, "clicked", G_CALLBACK(submit), NULL);
+    gtk_widget_set_margin_top(L.button, 6);
+    w_add(box, L.button);
     w_add(root, box);
     update_dots();
     return root;

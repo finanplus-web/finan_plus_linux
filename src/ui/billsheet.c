@@ -6,6 +6,7 @@
  * app Android e da versão web. O PDF é lido numa thread à parte, só na memória.
  */
 #include "pages.h"
+#include "ground.h"
 #include "widgets.h"
 #include "core/bill.h"
 #include "core/finance.h"
@@ -150,7 +151,7 @@ static void result_page(BillEd *e, const BillInfo *info) {
                     : bill_info_empty(info) ? "Não encontrei o valor nem o vencimento. Preencha abaixo."
                     : !info->has_amount ? "Não encontrei o valor. Digite abaixo."
                     : !info->has_due ? "Não encontrei o vencimento. Confira a data abaixo." : NULL;
-    if (msg) w_add(e->res_box, note("warning", msg, "warning"));
+    if (msg) w_add(e->res_box, note("warning", msg, "fin-strong"));
 
     g_autofree char *desc = c ? g_strdup_printf("Fatura %s", c->name)
                               : g_strdup(info->segment ? info->segment : info->payee && info->amount_src == BILL_SRC_PIX ? info->payee : "Boleto");
@@ -183,7 +184,7 @@ static void result_page(BillEd *e, const BillInfo *info) {
     }
 
     if (c) {
-        GtkWidget *card = w_card("fin-hint");
+        GtkWidget *card = w_card(NULL);
         e->cmp = w_label_wrap("", NULL);
         w_add(card, e->cmp);
         w_add(e->res_box, card);
@@ -191,7 +192,6 @@ static void result_page(BillEd *e, const BillInfo *info) {
         w_add(e->res_box, e->cmp_hint);
         e->card_act = gtk_button_new_with_label("Fechar");
         gtk_widget_add_css_class(e->card_act, "suggested-action");
-        gtk_widget_add_css_class(e->card_act, "pill");
         g_signal_connect(e->card_act, "clicked", G_CALLBACK(card_action), e);
         g_signal_connect(e->value, "changed", G_CALLBACK(on_cmp_changed), e);
         g_signal_connect(e->due, "changed", G_CALLBACK(on_cmp_changed), e);
@@ -233,7 +233,6 @@ static void result_page(BillEd *e, const BillInfo *info) {
         gadd(g2, e->paid);
         e->card_act = gtk_button_new_with_label("Salvar como conta a pagar");
         gtk_widget_add_css_class(e->card_act, "suggested-action");
-        gtk_widget_add_css_class(e->card_act, "pill");
         g_signal_connect(e->card_act, "clicked", G_CALLBACK(save_bill), e);
         g_signal_connect(e->paid, "notify::active", G_CALLBACK(on_paid), e);
         w_add(e->res_box, e->card_act);
@@ -436,7 +435,6 @@ static BillEd *bill_open(const char *card_id) {
     e->dialog = adw_dialog_new();
     adw_dialog_set_title(e->dialog, "Ler fatura ou boleto");
     adw_dialog_set_content_width(e->dialog, 560);
-    adw_dialog_set_content_height(e->dialog, 640);
     g_object_set_data_full(G_OBJECT(e->dialog), "ed", e, (GDestroyNotify)bill_ed_free);
     GtkWidget *tv = adw_toolbar_view_new();
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(tv), adw_header_bar_new());
@@ -445,7 +443,7 @@ static BillEd *bill_open(const char *card_id) {
 
     /* escolher */
     GtkWidget *choose = page_box();
-    w_add(choose, w_label_wrap("O valor e o vencimento saem do PDF ou do código. Você confere antes de salvar.", "fin-muted"));
+    w_add(choose, w_label_wrap("O valor e o vencimento saem do PDF ou do código. Você confere antes de salvar.", "fin-sub"));
     if (APP->state->cards->len) {
         GPtrArray *names = g_ptr_array_new();
         g_ptr_array_add(names, "Não (boleto ou conta)");
@@ -461,20 +459,20 @@ static BillEd *bill_open(const char *card_id) {
         g_signal_connect(e->card_row, "notify::selected", G_CALLBACK(on_card_changed), e);
         gadd(g, e->card_row);
     }
-    GtkWidget *pick = w_button("Escolher PDF", "receipt-long", "suggested-action pill", pick_pdf, e, NULL);
+    GtkWidget *pick = w_button("Escolher PDF", "receipt-long", "suggested-action", pick_pdf, e, NULL);
     w_add(choose, pick);
-    w_add(choose, w_label("Ou cole o código do boleto ou o Pix copia e cola", "heading"));
+    w_add(choose, w_label("Ou cole o código do boleto ou o Pix copia e cola", "fin-strong"));
     e->code = gtk_text_view_new();
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(e->code), GTK_WRAP_CHAR);
     gtk_text_view_set_monospace(GTK_TEXT_VIEW(e->code), TRUE);
     gtk_text_view_set_accepts_tab(GTK_TEXT_VIEW(e->code), FALSE);
-    gtk_widget_add_css_class(e->code, "card");
+    gtk_widget_add_css_class(e->code, "fin-code");
     gtk_widget_set_size_request(e->code, -1, 64);
     gtk_text_view_set_left_margin(GTK_TEXT_VIEW(e->code), 10);
     gtk_text_view_set_top_margin(GTK_TEXT_VIEW(e->code), 8);
     gtk_accessible_update_property(GTK_ACCESSIBLE(e->code), GTK_ACCESSIBLE_PROPERTY_LABEL, "Código do boleto ou Pix copia e cola", -1);
     w_add(choose, e->code);
-    w_add(choose, w_button("Ler código", NULL, "pill", read_code, e, NULL));
+    w_add(choose, w_button("Ler código", NULL, "fin-white", read_code, e, NULL));
     w_add(choose, note("shield", "Tudo acontece neste computador, sem internet. O PDF é lido só na memória e não fica guardado.", "fin-muted caption"));
     gtk_stack_add_named(GTK_STACK(e->stack), choose, "choose");
 
@@ -497,7 +495,7 @@ static BillEd *bill_open(const char *card_id) {
     g_signal_connect(e->pw_row, "entry-activated", G_CALLBACK(on_open_pw), e);
     gadd(g, e->pw_row);
     w_add(pwp, w_label_wrap("Muitos bancos usam os primeiros dígitos do seu CPF.", "fin-muted caption"));
-    e->pw_err = w_label_wrap("", "error");
+    e->pw_err = w_label_wrap("", "fin-red");
     w_add(pwp, e->pw_err);
     e->pw_card_box = w_vbox(6);
     GtkWidget *g2 = group(e->pw_card_box, NULL);
@@ -506,10 +504,9 @@ static BillEd *bill_open(const char *card_id) {
     w_add(pwp, e->pw_card_box);
     GtkWidget *row = w_hbox(10);
     gtk_widget_set_halign(row, GTK_ALIGN_END);
-    w_add(row, w_button("Voltar", NULL, "pill", pw_back, e, NULL));
+    w_add(row, w_button("Voltar", NULL, "fin-white", pw_back, e, NULL));
     GtkWidget *openb = gtk_button_new_with_label("Abrir");
     gtk_widget_add_css_class(openb, "suggested-action");
-    gtk_widget_add_css_class(openb, "pill");
     g_signal_connect(openb, "clicked", G_CALLBACK(on_open_pw), e);
     w_add(row, openb);
     w_add(pwp, row);
@@ -521,9 +518,10 @@ static BillEd *bill_open(const char *card_id) {
 
     GtkWidget *sw = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sw), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(sw), TRUE);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), e->stack);
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), sw);
-    adw_dialog_set_child(e->dialog, tv);
+    adw_dialog_set_child(e->dialog, fin_ground_new(tv, GROUND_SHEET, GROUND_CARD));
     show(e, "choose");
     adw_dialog_present(e->dialog, GTK_WIDGET(APP->window));
     return e;

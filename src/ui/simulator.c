@@ -6,6 +6,8 @@
  * e do Finan+ web 1.3.0 (js/simsheet.js). Detalhes em SIMULADOR.md.
  */
 #include "pages.h"
+#include "ground.h"
+#include "theme.h"
 #include "widgets.h"
 #include "core/finance.h"
 #include "core/simulator.h"
@@ -97,19 +99,17 @@ static GtkWidget *line(const char *label, const char *value, const char *cls) {
     GtkWidget *l = w_label_wrap(label, "fin-muted");
     gtk_widget_set_hexpand(l, TRUE);
     w_add(r, l);
-    GtkWidget *v = w_label(value, cls && *cls ? cls : "heading");
-    if (cls && *cls) gtk_widget_add_css_class(v, "heading");
+    GtkWidget *v = w_label(value, "fin-strong");
+    if (cls && *cls) gtk_widget_add_css_class(v, cls);
     gtk_label_set_ellipsize(GTK_LABEL(v), PANGO_ELLIPSIZE_NONE);
     w_add(r, v);
     return r;
 }
 
 static void result(GtkWidget *box, const char *big, const char *sentence, const char *cls) {
-    w_add(box, w_eyebrow("Resultado"));
-    GtkWidget *b = w_label(big, "fin-money-big");
-    if (cls) w_classes(b, cls);
-    w_add(box, b);
-    if (sentence) w_add(box, w_label_wrap(sentence, NULL));
+    GtkWidget *g = w_giant("Resultado", big, sentence, 44, FALSE);
+    if (cls) w_classes(g, cls);
+    w_add(box, g);
 }
 
 static void why_text(GtkWidget *box, const char *t) {
@@ -142,8 +142,9 @@ static void on_field(GtkEditable *e, gpointer p) {
 static GtkWidget *field(const char *label, char **value, const char *placeholder, int max, void (*on_change)(void)) {
     GtkWidget *b = w_vbox(4);
     gtk_widget_set_hexpand(b, TRUE);
-    w_add(b, w_label(label, "fin-muted caption"));
+    w_add(b, w_label(label, "fin-sub fin-small"));
     GtkWidget *e = gtk_entry_new();
+    gtk_widget_add_css_class(e, "fin-field");
     gtk_editable_set_text(GTK_EDITABLE(e), *value ? *value : "");
     if (placeholder) gtk_entry_set_placeholder_text(GTK_ENTRY(e), placeholder);
     if (max > 0) gtk_entry_set_max_length(GTK_ENTRY(e), max);
@@ -163,22 +164,16 @@ static void render(Scen sc);
 static void fill_base(GtkWidget *box) {
     w_clear(box);
     SimBase a, b = cur_base(&a);
-    g_autofree char *eb = a.months > 0 ? g_strdup_printf("Sua base · média dos últimos %d %s", a.months, a.months == 1 ? "mês" : "meses")
-                                       : g_strdup("Sua base");
-    w_add(box, w_eyebrow(eb));
+    Cents left = sim_base_left(b);
+    g_autofree char *eb = a.months > 0 ? g_strdup_printf("média dos últimos %d %s", a.months, a.months == 1 ? "mês" : "meses") : g_strdup("sem meses completos para calcular a média");
+    g_autofree char *lv = M(left < 0 ? -left : left), *in = M(b.income), *out = M(b.expense);
+    w_add(box, w_giant(left < 0 ? "Falta por mês, na sua base" : "Sobra por mês, na sua base", lv, eb, 56, FALSE));
     if (a.months == 0 && b.income == 0 && b.expense == 0)
         msg(box, "Ainda não há meses completos com valores realizados. Informe abaixo quanto entra e sai num mês típico.");
     GtkWidget *row = w_hbox(10);
     gtk_box_set_homogeneous(GTK_BOX(row), TRUE);
-    const char *labels[3] = {"Entra", "Sai", "Sobra"};
-    Cents vals[3] = {b.income, b.expense, sim_base_left(b)};
-    const char *cls[3] = {"fin-money-mid fin-green", "fin-money-mid fin-red", sim_base_left(b) < 0 ? "fin-money-mid fin-red" : "fin-money-mid fin-accent"};
-    for (int i = 0; i < 3; i++) {
-        GtkWidget *c = w_vbox(2);
-        w_add(c, w_label(labels[i], "fin-muted caption"));
-        w_add(c, w_money(vals[i], cls[i]));
-        w_add(row, c);
-    }
+    w_add(row, w_stat("arrow-upward", "green", "Entra", in, NULL));
+    w_add(row, w_stat("arrow-downward", "red", "Sai", out, NULL));
     w_add(box, row);
     if (a.months >= 1 && a.months <= 2) {
         g_autofree char *t = g_strdup_printf("Pouco histórico: a média usa só %d %s. Os resultados são aproximados.", a.months, a.months == 1 ? "mês" : "meses");
@@ -197,12 +192,13 @@ static void toggle_adjust(gpointer u) {
 static void go_scen(gpointer sc) { render((Scen)GPOINTER_TO_INT(sc)); }
 
 static GtkWidget *scen_row(Scen sc) {
-    GtkWidget *btn = w_button(SCEN[sc].title, NULL, "fin-row", go_scen, GINT_TO_POINTER(sc), NULL);
+    static const char *const TONE[] = {[SC_SAVE] = "green", [SC_BUY] = "accent", [SC_INCOME] = "orange", [SC_DEBT] = "red"};
+    GtkWidget *btn = w_button(SCEN[sc].title, NULL, "fin-line", go_scen, GINT_TO_POINTER(sc), NULL);
     GtkWidget *row = w_hbox(12);
-    w_add(row, w_icon(SCEN[sc].icon, 22));
+    w_add(row, w_icon_tile(SCEN[sc].icon, TONE[sc], FALSE));
     GtkWidget *t = w_vbox(1);
     gtk_widget_set_hexpand(t, TRUE);
-    w_add(t, w_label(SCEN[sc].title, "heading"));
+    w_add(t, w_label(SCEN[sc].title, "fin-item"));
     w_add(t, w_label_wrap(SCEN[sc].sub, "fin-muted caption"));
     w_add(row, t);
     w_add(row, w_icon("chevron-right", 20));
@@ -211,13 +207,14 @@ static GtkWidget *scen_row(Scen sc) {
 }
 
 static void home_body(GtkWidget *c) {
-    w_add(c, w_label_wrap("Teste decisões antes de tomá-las.", "fin-muted"));
+    w_add(c, w_label_wrap("Teste decisões antes de tomá-las.", "fin-sub"));
     w_add(c, safe_badge());
-    S.base_box = w_card("fin-flat");
+    S.base_box = w_vbox(12);
+    gtk_widget_add_css_class(S.base_box, "fin-over");
     fill_base(S.base_box);
     w_add(c, S.base_box);
     gboolean open = adjust_open();
-    GtkWidget *adj = w_button(open ? "Ocultar ajuste da base" : "Ajustar a base", NULL, "flat fin-link", toggle_adjust, NULL, NULL);
+    GtkWidget *adj = w_button(open ? "Ocultar ajuste da base" : "Ajustar a base", "tune", "fin-white", toggle_adjust, NULL, NULL);
     gtk_widget_set_halign(adj, GTK_ALIGN_START);
     gtk_accessible_update_state(GTK_ACCESSIBLE(adj), GTK_ACCESSIBLE_STATE_EXPANDED, open, -1);
     w_add(c, adj);
@@ -232,8 +229,13 @@ static void home_body(GtkWidget *c) {
         w_add(c, two);
         w_add(c, w_label_wrap("Vazio = usa a média. Vale só para esta simulação.", "fin-muted caption"));
     }
-    w_add(c, w_label("Escolha uma pergunta", "heading"));
-    for (Scen sc = SC_SAVE; sc <= SC_DEBT; sc++) w_add(c, scen_row(sc));
+    GtkWidget *q = w_card(NULL);
+    w_add(q, w_title("Escolha uma pergunta"));
+    for (Scen sc = SC_SAVE; sc <= SC_DEBT; sc++) {
+        if (sc != SC_SAVE) w_add(q, w_sep());
+        w_add(q, scen_row(sc));
+    }
+    w_add(c, q);
 }
 
 /* ---------------------------------------------------------------- resultados */
@@ -290,14 +292,19 @@ static void update_save(GtkWidget *o, SimBase b) {
     why_text(o, why);
 }
 
+static GdkRGBA rgba_of(guint32 c, float a) {
+    return (GdkRGBA){((c >> 16) & 255) / 255.0f, ((c >> 8) & 255) / 255.0f, (c & 255) / 255.0f, a};
+}
+
 static void draw_buy(GtkDrawingArea *a, cairo_t *cr, int w, int h, gpointer p) {
     (void)a;
     int bars = GPOINTER_TO_INT(p);
     if (bars <= 0) return;
     double gap = 2, bw = MAX(2.0, (w - gap * (bars - 1)) / bars);
+    const FinPalette *pal = theme_palette();
     GdkRGBA acc, done;
-    gdk_rgba_parse(&acc, "rgba(66,105,216,0.45)");
-    gdk_rgba_parse(&done, "rgb(46,125,50)");
+    acc = rgba_of(pal->accent, 0.45f);
+    done = rgba_of(pal->green, 1);
     for (int i = 0; i < bars; i++) {
         double hh = h * (0.12 + 0.88 * (i + 1) / bars);
         gdk_cairo_set_source_rgba(cr, i == bars - 1 ? &done : &acc);
@@ -461,29 +468,33 @@ static void form_for(GtkWidget *c) {
         g_autoptr(GPtrArray) debts = sim_debts(APP->state, APP->today);
         const SimDebt *d = cur_debt(debts);
         if (!d) break;
-        w_add(c, w_label("Qual parcelamento", "heading"));
+        GtkWidget *dc = w_card(NULL);
+        w_add(dc, w_title("Qual parcelamento"));
+        w_add(c, dc);
         for (guint i = 0; i < debts->len; i++) {
             const SimDebt *x = debts->pdata[i];
             gboolean on = !strcmp(x->group_id, d->group_id);
-            GtkWidget *btn = w_button(x->name, NULL, on ? "fin-row fin-sim-on" : "fin-row", pick_debt, g_strdup(x->group_id), g_free);
-            GtkWidget *row = w_hbox(10);
-            GtkWidget *t = w_vbox(1);
+            GtkWidget *btn = w_button(x->name, NULL, on ? "fin-line fin-sim-on" : "fin-line", pick_debt, g_strdup(x->group_id), g_free);
+            GtkWidget *row = w_hbox(12);
+            w_add(row, w_icon_tile(on ? "check" : "account-balance", on ? "accent" : "red", on));
+            GtkWidget *t = w_vbox(0);
             gtk_widget_set_hexpand(t, TRUE);
-            w_add(t, w_label(x->name, "heading"));
+            w_add(t, w_label(x->name, "fin-item"));
             g_autofree char *pl = plural(x->remaining, "parcela restante", "parcelas restantes"), *pv = M(x->parcel);
             g_autofree char *sub = g_strdup_printf("%s de %s%s", pl, pv, x->card ? " · cartão" : "");
             w_add(t, w_label(sub, "fin-muted caption"));
             w_add(row, t);
-            w_add(row, w_money(x->left, "heading"));
+            w_add(row, w_money(x->left, NULL));
             gtk_button_set_child(GTK_BUTTON(btn), row);
             gtk_accessible_update_state(GTK_ACCESSIBLE(btn), GTK_ACCESSIBLE_STATE_CHECKED, on ? GTK_ACCESSIBLE_TRISTATE_TRUE : GTK_ACCESSIBLE_TRISTATE_FALSE, -1);
-            w_add(c, btn);
+            w_add(dc, btn);
         }
         const char *typed = g_hash_table_lookup(S.debt_pay, d->group_id);
         char buf[32];
         GtkWidget *b = w_vbox(4);
-        w_add(b, w_label("Valor para quitar hoje (R$)", "fin-muted caption"));
+        w_add(b, w_label("Valor para quitar hoje (R$)", "fin-sub fin-small"));
         GtkWidget *e = gtk_entry_new();
+        gtk_widget_add_css_class(e, "fin-field");
         gtk_editable_set_text(GTK_EDITABLE(e), typed ? typed : money_input(d->left, buf));
         gtk_entry_set_max_length(GTK_ENTRY(e), 20);
         gtk_accessible_update_property(GTK_ACCESSIBLE(e), GTK_ACCESSIBLE_PROPERTY_LABEL, "Valor para quitar hoje", -1);
@@ -506,20 +517,16 @@ static void render(Scen sc) {
     w_clear(S.body);
     adw_dialog_set_title(S.dlg, sc == SC_HOME ? "E se…?" : SCEN[sc].head);
     if (sc == SC_HOME) { home_body(S.body); return; }
-    GtkWidget *back = w_button(NULL, NULL, "flat fin-link", go_home, NULL, NULL);
-    GtkWidget *br = w_hbox(2);
-    w_add(br, w_icon("chevron-left", 20));
-    w_add(br, gtk_label_new("E se…?"));
-    gtk_button_set_child(GTK_BUTTON(back), br);
+    GtkWidget *back = w_button("E se…?", "chevron-left", "fin-white", go_home, NULL, NULL);
     gtk_widget_set_halign(back, GTK_ALIGN_START);
     gtk_widget_set_tooltip_text(back, "Voltar para as perguntas");
     w_add(S.body, back);
     w_add(S.body, safe_badge());
     form_for(S.body);
-    S.out = w_card("fin-flat");
+    S.out = w_card(NULL);
     gtk_accessible_update_property(GTK_ACCESSIBLE(S.out), GTK_ACCESSIBLE_PROPERTY_LABEL, "Resultado da simulação", -1);
     w_add(S.body, S.out);
-    S.goal_btn = w_button("Transformar em meta", "flag", "suggested-action pill", transform_goal, NULL, NULL);
+    S.goal_btn = w_button("Transformar em meta", "flag", "suggested-action", transform_goal, NULL, NULL);
     gtk_widget_set_halign(S.goal_btn, GTK_ALIGN_CENTER);
     w_add(S.body, S.goal_btn);
     update();
@@ -549,7 +556,7 @@ void simulator_open(void) {
     gtk_widget_set_margin_bottom(S.body, 20);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), S.body);
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), sw);
-    adw_dialog_set_child(S.dlg, tv);
+    adw_dialog_set_child(S.dlg, fin_ground_new(tv, GROUND_SHEET, GROUND_BASE));
     g_signal_connect(S.dlg, "closed", G_CALLBACK(on_closed), NULL);
     render(SC_HOME);
     adw_dialog_present(S.dlg, GTK_WIDGET(APP->window));

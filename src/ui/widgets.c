@@ -3,6 +3,8 @@
  */
 #include "widgets.h"
 #include "app.h"
+#include "theme.h"
+#include <math.h>
 #include "core/assist.h"
 #include <string.h>
 
@@ -82,8 +84,7 @@ GtkWidget *w_label_wrap(const char *text, const char *classes) {
 }
 
 GtkWidget *w_eyebrow(const char *text) {
-    g_autofree char *up = g_utf8_strup(text, -1);
-    return w_label_wrap(up, "fin-eyebrow");
+    return w_label_wrap(text, "fin-eyebrow");
 }
 
 GtkWidget *w_title(const char *text) {
@@ -115,6 +116,78 @@ GtkWidget *w_badge(const char *text, const char *variant) {
     return l;
 }
 
+GtkWidget *w_page_head(const char *title, const char *sub, GtkWidget *action) {
+    GtkWidget *row = w_hbox(12);
+    GtkWidget *t = w_vbox(0);
+    gtk_widget_set_hexpand(t, TRUE);
+    gtk_widget_set_valign(t, GTK_ALIGN_CENTER);
+    GtkWidget *l = w_label(title, "fin-page-title");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(l), GTK_ACCESSIBLE_PROPERTY_LEVEL, 1, -1);
+    w_add(t, l);
+    if (sub) w_add(t, w_label_wrap(sub, "fin-sub"));
+    w_add(row, t);
+    if (action) {
+        gtk_widget_set_valign(action, GTK_ALIGN_CENTER);
+        w_add(row, action);
+    }
+    return row;
+}
+
+GtkWidget *w_sub_value(const char *text, const char *value) {
+    g_autofree char *a = g_markup_escape_text(text, -1), *b = g_markup_escape_text(value, -1);
+    g_autofree char *m = g_strdup_printf("%s <span weight=\"bold\" foreground=\"#%06X\">%s</span>", a, theme_palette()->text & 0xFFFFFF, b);
+    GtkWidget *l = w_label_wrap("", "fin-sub");
+    gtk_label_set_markup(GTK_LABEL(l), m);
+    return l;
+}
+
+GtkWidget *w_giant(const char *label, const char *value, const char *sub, double px, gboolean center) {
+    GtkWidget *b = w_vbox(0);
+    float x = center ? 0.5f : 0;
+    if (label) {
+        GtkWidget *l = w_label_wrap(label, "fin-giant-title");
+        gtk_label_set_xalign(GTK_LABEL(l), x);
+        gtk_label_set_justify(GTK_LABEL(l), center ? GTK_JUSTIFY_CENTER : GTK_JUSTIFY_LEFT);
+        w_add(b, l);
+    }
+    GtkWidget *v = gtk_label_new(value);
+    gtk_widget_add_css_class(v, "fin-giant");
+    PangoAttrList *at = pango_attr_list_new();
+    /* 11 pt a 96 dpi = 14,67 px: em relação à letra do sistema, para acompanhar "texto grande" */
+    pango_attr_list_insert(at, pango_attr_scale_new(px / 14.67));
+    gtk_label_set_attributes(GTK_LABEL(v), at);
+    pango_attr_list_unref(at);
+    w_add(b, w_fit(v, x));
+    if (sub) {
+        GtkWidget *s = w_label_wrap(sub, "fin-sub");
+        gtk_label_set_xalign(GTK_LABEL(s), x);
+        w_add(b, s);
+    }
+    return b;
+}
+
+GtkWidget *w_stat(const char *icon, const char *tone, const char *label, const char *value, const char *sub) {
+    GtkWidget *b = w_hbox(12);
+    gtk_widget_add_css_class(b, "fin-inset");
+    if (icon) {
+        GtkWidget *i = w_icon(icon, 20);
+        g_autofree char *cls = g_strdup_printf("fin-%s", tone);
+        gtk_widget_add_css_class(i, cls);
+        gtk_widget_set_valign(i, GTK_ALIGN_CENTER);
+        w_add(b, i);
+    }
+    GtkWidget *t = w_vbox(0);
+    gtk_widget_set_hexpand(t, TRUE);
+    gtk_widget_set_valign(t, GTK_ALIGN_CENTER);
+    w_add(t, w_label(label, "fin-sub caption"));
+    GtkWidget *v = gtk_label_new(value);
+    w_classes(v, "fin-money fin-money-mid");
+    w_add(t, w_fit(v, 0));
+    if (sub) w_add(t, w_label_wrap(sub, "fin-sub caption"));
+    w_add(b, t);
+    return b;
+}
+
 GtkWidget *w_level(double fraction, const char *variant) {
     GtkWidget *b = gtk_level_bar_new_for_interval(0, 1);
     gtk_level_bar_remove_offset_value(GTK_LEVEL_BAR(b), GTK_LEVEL_BAR_OFFSET_LOW);
@@ -125,6 +198,114 @@ GtkWidget *w_level(double fraction, const char *variant) {
     w_classes(b, variant);
     gtk_widget_set_hexpand(b, TRUE);
     gtk_widget_set_valign(b, GTK_ALIGN_CENTER);
+    return b;
+}
+
+typedef struct { double f; guint32 argb; } BarData;
+
+static void draw_bar(GtkDrawingArea *a, cairo_t *cr, int w, int h, gpointer u) {
+    (void)a;
+    BarData *d = u;
+    double r = h / 2.0;
+    for (int i = 0; i < 2; i++) {
+        double len = i ? MAX(h, w * d->f) : w;
+        if (i && d->f <= 0) break;
+        theme_cairo(cr, i ? d->argb : theme_palette()->track);
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, r, r, r, G_PI / 2, 1.5 * G_PI);
+        cairo_arc(cr, len - r, r, r, -G_PI / 2, G_PI / 2);
+        cairo_close_path(cr);
+        cairo_fill(cr);
+    }
+}
+
+GtkWidget *w_bar(double fraction, guint32 argb) {
+    BarData *d = g_new0(BarData, 1);
+    d->f = app_hidden() ? 0 : CLAMP(fraction, 0, 1);
+    d->argb = argb;
+    GtkWidget *da = gtk_drawing_area_new();
+    gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(da), 8);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(da), draw_bar, d, g_free);
+    gtk_widget_set_hexpand(da, TRUE);
+    gtk_widget_set_valign(da, GTK_ALIGN_CENTER);
+    gtk_accessible_update_state(GTK_ACCESSIBLE(da), GTK_ACCESSIBLE_STATE_HIDDEN, TRUE, -1); /* o valor está no texto ao lado */
+    return da;
+}
+
+typedef struct { double f; const char *tone; } RingData;
+
+static void draw_ring(GtkDrawingArea *a, cairo_t *cr, int w, int h, gpointer u) {
+    (void)a;
+    RingData *d = u;
+    const FinPalette *p = theme_palette();
+    double z = MIN(w, h), t = z / 9, r = (z - t) / 2;
+    cairo_set_line_width(cr, t);
+    theme_cairo(cr, p->ring);
+    cairo_arc(cr, w / 2.0, h / 2.0, r, 0, 2 * G_PI);
+    cairo_stroke(cr);
+    if (d->f <= 0) return;
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    theme_cairo(cr, theme_tone(p, d->tone));
+    cairo_arc(cr, w / 2.0, h / 2.0, r, -G_PI / 2, -G_PI / 2 + 2 * G_PI * d->f);
+    cairo_stroke(cr);
+}
+
+GtkWidget *w_ring(double fraction, const char *icon, const char *tone, int px) {
+    RingData *d = g_new0(RingData, 1);
+    d->f = app_hidden() ? 0 : CLAMP(fraction, 0, 1);
+    d->tone = g_intern_string(tone);
+    GtkWidget *o = gtk_overlay_new();
+    GtkWidget *da = gtk_drawing_area_new();
+    gtk_widget_set_size_request(da, px, px);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(da), draw_ring, d, g_free);
+    gtk_overlay_set_child(GTK_OVERLAY(o), da);
+    GtkWidget *i = w_icon_fill(icon, (int)(px * 0.37));
+    g_autofree char *cls = g_strdup_printf("fin-%s", !strcmp(tone, "orange") || !strcmp(tone, "yellow") ? "gold" : !strcmp(tone, "blue") ? "accent"
+                                                     : !strcmp(tone, "teal") ? "green" : !strcmp(tone, "gray") ? "muted" : tone);
+    gtk_widget_add_css_class(i, cls);
+    gtk_widget_set_halign(i, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(i, GTK_ALIGN_CENTER);
+    gtk_overlay_add_overlay(GTK_OVERLAY(o), i);
+    gtk_widget_set_halign(o, GTK_ALIGN_START);
+    gtk_widget_set_valign(o, GTK_ALIGN_CENTER);
+    gtk_accessible_update_state(GTK_ACCESSIBLE(da), GTK_ACCESSIBLE_STATE_HIDDEN, TRUE, -1);
+    return o;
+}
+
+GtkWidget *w_tile(const char *icon, const char *tone, double fraction, const char *label, const char *value, const char *sub,
+                  const char *tooltip, FinFn fn, gpointer data, GDestroyNotify destroy) {
+    GtkWidget *b = w_button(label, NULL, "fin-tile", fn, data, destroy);
+    gtk_widget_add_css_class(b, tone);
+    GtkWidget *c = w_vbox(14);
+    GtkWidget *top = w_hbox(8);
+    if (fraction >= 0) {
+        w_add(top, w_ring(fraction, icon, tone, 54));
+        w_add(top, w_spacer());
+        if (!app_hidden()) {
+            g_autofree char *pc = g_strdup_printf("%d%%", (int)floor(fraction * 100 + 0.5));
+            GtkWidget *l = w_label(pc, "fin-strong");
+            gtk_widget_set_valign(l, GTK_ALIGN_CENTER);
+            w_add(top, l);
+        }
+    } else {
+        GtkWidget *i = w_icon_tile(icon, tone, TRUE);
+        gtk_widget_add_css_class(i, "inset");
+        w_add(top, i);
+    }
+    w_add(c, top);
+    GtkWidget *t = w_vbox(0);
+    gtk_widget_set_valign(t, GTK_ALIGN_END);
+    gtk_widget_set_vexpand(t, TRUE);
+    w_add(t, w_label(label, "fin-sub caption"));
+    w_add(t, w_label(value, "fin-value"));
+    if (sub) w_add(t, w_label(sub, "fin-sub caption"));
+    w_add(c, t);
+    gtk_button_set_child(GTK_BUTTON(b), c);
+    if (tooltip) gtk_widget_set_tooltip_text(b, tooltip);
+    /* o bloco inteiro é um botão: o nome acessível traz o que está escrito nele */
+    g_autofree char *name = g_strdup_printf("%s: %s%s%s", label, value, sub ? ", " : "", sub ? sub : "");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(b), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
+    gtk_widget_set_hexpand(b, TRUE);
     return b;
 }
 
@@ -150,6 +331,13 @@ GtkWidget *w_icon(const char *name, int px) {
     return i;
 }
 
+GtkWidget *w_icon_fill(const char *name, int px) {
+    g_autofree char *res = g_strdup_printf("/com/finanplus/FinanPlus/icons/scalable/actions/fin-%s-fill-symbolic.svg", name);
+    if (!g_resources_get_info(res, 0, NULL, NULL, NULL)) return w_icon(name, px);
+    g_autofree char *fill = g_strdup_printf("%s-fill", name);
+    return w_icon(fill, px);
+}
+
 GtkWidget *w_icon_tile(const char *icon, const char *color, gboolean big) {
     GtkWidget *box = w_hbox(0);
     gtk_widget_add_css_class(box, "fin-ico");
@@ -158,64 +346,13 @@ GtkWidget *w_icon_tile(const char *icon, const char *color, gboolean big) {
     gtk_widget_set_valign(box, GTK_ALIGN_CENTER);
     gtk_widget_set_halign(box, GTK_ALIGN_CENTER);
     int sz = big ? 44 : 38;
-    gtk_widget_set_size_request(box, sz, sz);
-    GtkWidget *i = w_icon(icon, big ? 22 : 20);
+    if (big) gtk_widget_set_size_request(box, sz, sz); /* a menor fica com o tamanho da folha de estilo */
+    GtkWidget *i = w_icon_fill(icon, big ? 22 : 20);
     gtk_widget_set_hexpand(i, TRUE);
     gtk_widget_set_halign(i, GTK_ALIGN_CENTER);
     w_add(box, i);
-    gtk_widget_set_hexpand(box, FALSE); /* o ícone não estica o quadradinho */
+    gtk_widget_set_hexpand(box, FALSE); /* o ícone não estica a bolinha */
     return box;
-}
-
-typedef struct { const char *icon; const char *names; } CatIcon;
-/* Reconhece os nomes padrão e variações comuns, sem diferenciar acento e maiúscula (igual ao app Android). */
-static const CatIcon CAT_ICONS[] = {
-    {"shopping-cart", "|alimentacao|mercado|supermercado|comida|feira|"},
-    {"restaurant", "|restaurante|delivery|lanche|lanches|"},
-    {"directions-car", "|transporte|carro|uber|mobilidade|"},
-    {"local-gas-station", "|combustivel|gasolina|posto|"},
-    {"home", "|moradia|casa|aluguel|contas|"},
-    {"favorite", "|saude|farmacia|medico|"},
-    {"fitness-center", "|academia|esporte|esportes|"},
-    {"theaters", "|lazer|diversao|entretenimento|viagem|"},
-    {"subscriptions", "|assinaturas|assinatura|streaming|"},
-    {"school", "|educacao|estudos|escola|faculdade|cursos|"},
-    {"more-horiz", "|outros|outro|diversos|"},
-    {"payments", "|salario|pagamento|pro labore|"},
-    {"attach-money", "|extra|extras|renda extra|freela|bonus|"},
-    {"savings", "|investimentos|investimento|poupanca|rendimentos|reserva|"},
-    {"pets", "|pets|pet|animais|"},
-    {"checkroom", "|vestuario|roupas|roupa|"},
-    {"shopping-bag", "|compras|shopping|"},
-    {"spa", "|beleza|cuidados pessoais|estetica|"},
-    {"receipt-long", "|impostos|taxas|tarifas|impostos e taxas|"},
-    {"redeem", "|presentes|doacoes|presente|doacao|"},
-    {"account-balance", "|emprestimo|emprestimos|financiamento|banco|dividas|"},
-    {"work", "|trabalho|adiantamento quinzenal|adiantamento|comissao|"},
-};
-
-/* cor do quadradinho pelo ícone da categoria; sem ícone próprio, uma cor estável pelo nome */
-const char *category_color(const char *category) {
-    static const struct { const char *icon, *color; } C[] = {
-        {"shopping-cart", "orange"}, {"restaurant", "orange"}, {"directions-car", "blue"}, {"local-gas-station", "blue"},
-        {"home", "green"}, {"favorite", "red"}, {"fitness-center", "red"}, {"theaters", "purple"}, {"subscriptions", "purple"},
-        {"school", "teal"}, {"more-horiz", "gray"}, {"payments", "green"}, {"attach-money", "green"}, {"savings", "teal"},
-        {"pets", "yellow"}, {"checkroom", "purple"}, {"shopping-bag", "purple"}, {"spa", "red"}, {"receipt-long", "yellow"},
-        {"redeem", "red"}, {"account-balance", "blue"}, {"work", "blue"}, {"credit-card", "purple"},
-    };
-    const char *ic = category_icon(category);
-    if (ic) for (guint i = 0; i < G_N_ELEMENTS(C); i++) if (strcmp(C[i].icon, ic) == 0) return C[i].color;
-    static const char *const ANY[] = {"blue", "green", "orange", "purple", "teal", "yellow", "red"};
-    return ANY[g_str_hash(category) % G_N_ELEMENTS(ANY)];
-}
-
-const char *category_icon(const char *category) {
-    if (strcmp(category, CARD_PAYMENT_CAT) == 0) return "credit-card";
-    g_autofree char *f = text_fold(category);
-    g_autofree char *key = g_strdup_printf("|%s|", f);
-    for (guint i = 0; i < G_N_ELEMENTS(CAT_ICONS); i++)
-        if (strstr(CAT_ICONS[i].names, key)) return CAT_ICONS[i].icon;
-    return NULL;
 }
 
 GtkWidget *w_category_glyph(const char *category) {
@@ -224,10 +361,9 @@ GtkWidget *w_category_glyph(const char *category) {
     gtk_widget_add_css_class(box, category_color(category)); /* a mesma cor da categoria em todas as telas */
     gtk_widget_set_valign(box, GTK_ALIGN_CENTER);
     gtk_widget_set_halign(box, GTK_ALIGN_START);
-    gtk_widget_set_size_request(box, 42, 42);
     const char *ic = category_icon(category);
     GtkWidget *inner;
-    if (ic) inner = w_icon(ic, 20);
+    if (ic) inner = w_icon_fill(ic, 20);
     else {
         /* sem ícone próprio: a inicial do nome (ex.: "E" de Empréstimo) */
         g_autofree char *t = g_strstrip(g_strdup(category));
@@ -240,7 +376,6 @@ GtkWidget *w_category_glyph(const char *category) {
     gtk_widget_set_halign(inner, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(box), inner);
     gtk_widget_set_hexpand(box, FALSE); /* não deixa o ícone esticar a caixa */
-    return box;
     return box;
 }
 
@@ -315,19 +450,21 @@ static void why_toggle(GtkButton *b, GtkRevealer *r) {
     gtk_button_set_label(b, open ? "Ocultar explicação" : "Por quê?");
 }
 
-GtkWidget *w_why(const char *why) {
-    GtkWidget *box = w_vbox(4);
+GtkWidget *w_why_link(const char *why, GtkWidget **text) {
     GtkWidget *b = gtk_button_new_with_label("Por quê?");
-    gtk_widget_add_css_class(b, "flat");
-    gtk_widget_add_css_class(b, "fin-accent");
-    gtk_widget_add_css_class(b, "fin-link");
+    w_classes(b, "flat fin-link");
     gtk_widget_set_halign(b, GTK_ALIGN_START);
     GtkWidget *r = gtk_revealer_new();
-    GtkWidget *t = w_label_wrap(why, "fin-why fin-muted caption");
-    gtk_revealer_set_child(GTK_REVEALER(r), t);
+    gtk_revealer_set_child(GTK_REVEALER(r), w_label_wrap(why, "fin-why fin-muted caption"));
     g_signal_connect(b, "clicked", G_CALLBACK(why_toggle), r);
-    w_add(box, b);
-    w_add(box, r);
+    *text = r;
+    return b;
+}
+
+GtkWidget *w_why(const char *why) {
+    GtkWidget *box = w_vbox(4), *text = NULL;
+    w_add(box, w_why_link(why, &text));
+    w_add(box, text);
     return box;
 }
 
@@ -367,7 +504,7 @@ GtkWidget *w_collapsible(const char *key, const char *title, const char *summary
     gboolean open = g_hash_table_contains(open_cards(), key);
     GtkWidget *btn = gtk_button_new_with_label(open ? "−" : "+");
     gtk_widget_add_css_class(btn, "fin-round");
-    gtk_widget_add_css_class(btn, "title-3");
+    gtk_widget_add_css_class(btn, "fin-title");
     gtk_widget_set_valign(btn, GTK_ALIGN_CENTER);
     g_autofree char *tip = g_strdup_printf("Abrir ou fechar %s", title);
     gtk_widget_set_tooltip_text(btn, tip);
@@ -638,6 +775,131 @@ void date_field_set(GtkWidget *field, Day d) {
     GtkWidget *e = g_object_get_data(G_OBJECT(field), "entry");
     char b[11];
     gtk_editable_set_text(GTK_EDITABLE(e), d == DAY_NONE ? "" : day_br(d, b));
+}
+
+/* ------------------------------------------------------------------ FinFit: diminui o filho para caber */
+
+#define FIN_TYPE_FIT (fin_fit_get_type())
+G_DECLARE_FINAL_TYPE(FinFit, fin_fit, FIN, FIT, GtkWidget)
+struct _FinFit { GtkWidget parent; float xalign; };
+G_DEFINE_FINAL_TYPE(FinFit, fin_fit, GTK_TYPE_WIDGET)
+
+#define FIT_MIN 0.45
+
+static void fit_natural(GtkWidget *w, int *cw, int *ch) {
+    *cw = *ch = 0;
+    GtkWidget *c = gtk_widget_get_first_child(w);
+    if (!c) return;
+    gtk_widget_measure(c, GTK_ORIENTATION_HORIZONTAL, -1, NULL, cw, NULL, NULL);
+    gtk_widget_measure(c, GTK_ORIENTATION_VERTICAL, *cw, NULL, ch, NULL, NULL);
+}
+
+static void fin_fit_measure(GtkWidget *w, GtkOrientation o, int for_size, int *min, int *nat, int *mb, int *nb) {
+    int cw, ch;
+    fit_natural(w, &cw, &ch);
+    *mb = *nb = -1;
+    if (o == GTK_ORIENTATION_HORIZONTAL) { *min = (int)ceil(cw * FIT_MIN); *nat = cw; return; }
+    double k = for_size >= 0 && for_size < cw && cw > 0 ? MAX((double)for_size / cw, FIT_MIN) : 1;
+    *min = *nat = (int)ceil(ch * k);
+}
+
+static void fin_fit_allocate(GtkWidget *w, int width, int height, int baseline) {
+    (void)baseline;
+    GtkWidget *c = gtk_widget_get_first_child(w);
+    if (!c) return;
+    int cw, ch;
+    fit_natural(w, &cw, &ch);
+    float k = cw > width && cw > 0 ? (float)width / (float)cw : 1;
+    GskTransform *t = gsk_transform_translate(NULL, &GRAPHENE_POINT_INIT(floorf(((float)width - (float)cw * k) * FIN_FIT(w)->xalign), ((float)height - (float)ch * k) / 2));
+    gtk_widget_allocate(c, cw, ch, -1, gsk_transform_scale(t, k, k));
+}
+
+static GtkSizeRequestMode fin_fit_mode(GtkWidget *w) { (void)w; return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH; }
+
+static void fin_fit_dispose(GObject *o) {
+    GtkWidget *c = gtk_widget_get_first_child(GTK_WIDGET(o));
+    if (c) gtk_widget_unparent(c);
+    G_OBJECT_CLASS(fin_fit_parent_class)->dispose(o);
+}
+
+static void fin_fit_class_init(FinFitClass *k) {
+    GTK_WIDGET_CLASS(k)->measure = fin_fit_measure;
+    GTK_WIDGET_CLASS(k)->size_allocate = fin_fit_allocate;
+    GTK_WIDGET_CLASS(k)->get_request_mode = fin_fit_mode;
+    G_OBJECT_CLASS(k)->dispose = fin_fit_dispose;
+}
+
+static void fin_fit_init(FinFit *self) { (void)self; }
+
+GtkWidget *w_fit(GtkWidget *child, float xalign) {
+    FinFit *f = g_object_new(FIN_TYPE_FIT, NULL);
+    f->xalign = xalign;
+    gtk_widget_set_parent(child, GTK_WIDGET(f));
+    return GTK_WIDGET(f);
+}
+
+/* ------------------------------------------------------------------ FinWrap: filhos lado a lado, com quebra de linha
+ * (a GtkFlowBox alinha as colunas entre as linhas e deixa buracos entre pílulas de larguras diferentes) */
+
+#define FIN_TYPE_WRAP (fin_wrap_get_type())
+G_DECLARE_FINAL_TYPE(FinWrap, fin_wrap, FIN, WRAP, GtkLayoutManager)
+struct _FinWrap { GtkLayoutManager parent; int gap; };
+G_DEFINE_FINAL_TYPE(FinWrap, fin_wrap, GTK_TYPE_LAYOUT_MANAGER)
+
+/* percorre os filhos na largura [width]; com [place], posiciona. Devolve a altura total. */
+static int wrap_run(FinWrap *f, GtkWidget *box, int width, gboolean place) {
+    int x = 0, y = 0, line = 0;
+    gboolean rtl = gtk_widget_get_direction(box) == GTK_TEXT_DIR_RTL;
+    for (GtkWidget *c = gtk_widget_get_first_child(box); c; c = gtk_widget_get_next_sibling(c)) {
+        if (!gtk_widget_should_layout(c)) continue;
+        int mw, nw, nh;
+        gtk_widget_measure(c, GTK_ORIENTATION_HORIZONTAL, -1, &mw, &nw, NULL, NULL);
+        nw = MAX(mw, MIN(nw, width));
+        gtk_widget_measure(c, GTK_ORIENTATION_VERTICAL, nw, NULL, &nh, NULL, NULL);
+        if (x > 0 && x + nw > width) { x = 0; y += line + f->gap; line = 0; }
+        if (place) gtk_widget_size_allocate(c, &(GtkAllocation){rtl ? width - x - nw : x, y, nw, nh}, -1);
+        x += nw + f->gap;
+        line = MAX(line, nh);
+    }
+    return y + line;
+}
+
+static void fin_wrap_measure(GtkLayoutManager *m, GtkWidget *w, GtkOrientation o, int for_size, int *min, int *nat, int *mb, int *nb) {
+    FinWrap *f = FIN_WRAP(m);
+    *mb = *nb = -1;
+    int widest = 0, total = 0;
+    for (GtkWidget *c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) {
+        if (!gtk_widget_should_layout(c)) continue;
+        int mw, nw;
+        gtk_widget_measure(c, GTK_ORIENTATION_HORIZONTAL, -1, &mw, &nw, NULL, NULL);
+        widest = MAX(widest, mw);
+        total += nw + (total ? f->gap : 0);
+    }
+    if (o == GTK_ORIENTATION_HORIZONTAL) { *min = widest; *nat = MAX(widest, total); return; }
+    *min = *nat = wrap_run(f, w, for_size < 0 ? MAX(widest, total) : for_size, FALSE);
+}
+
+static void fin_wrap_allocate(GtkLayoutManager *m, GtkWidget *w, int width, int height, int baseline) {
+    (void)height; (void)baseline;
+    wrap_run(FIN_WRAP(m), w, width, TRUE);
+}
+
+static GtkSizeRequestMode fin_wrap_mode(GtkLayoutManager *m, GtkWidget *w) { (void)m; (void)w; return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH; }
+
+static void fin_wrap_class_init(FinWrapClass *k) {
+    GTK_LAYOUT_MANAGER_CLASS(k)->measure = fin_wrap_measure;
+    GTK_LAYOUT_MANAGER_CLASS(k)->allocate = fin_wrap_allocate;
+    GTK_LAYOUT_MANAGER_CLASS(k)->get_request_mode = fin_wrap_mode;
+}
+
+static void fin_wrap_init(FinWrap *self) { (void)self; }
+
+GtkWidget *w_wrap(int spacing) {
+    GtkWidget *b = w_hbox(spacing);
+    FinWrap *f = g_object_new(FIN_TYPE_WRAP, NULL);
+    f->gap = spacing;
+    gtk_widget_set_layout_manager(b, GTK_LAYOUT_MANAGER(f));
+    return b;
 }
 
 /* ------------------------------------------------------------------ FinWidthBin */

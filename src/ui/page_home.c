@@ -1,14 +1,15 @@
 /* Finan+ — Copyright (C) 2026 Juscelino Be
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Início: saldo atual e previsto (com a data e o que considera), o que falta receber e pagar, os
- * próximos vencimentos, o assistente, a evolução do saldo no mês, receitas × despesas dos últimos meses,
- * onde foi o dinheiro, os últimos lançamentos, metas e limites. Em janelas bem largas são três colunas
- * (1.4.0); cada cartão vazio explica o que aparece ali, em vez de sumir.
+ * Início: o saldo atual gigante com o previsto, o que entrou, saiu e falta no mês, a conta atrasada com
+ * "Já paguei", os próximos vencimentos, os blocos de fatura, limite e metas, a evolução do saldo, o assistente,
+ * receitas × despesas, onde foi o dinheiro e os últimos lançamentos. Em janelas bem largas são três colunas;
+ * cada painel vazio explica o que aparece ali, em vez de sumir.
  */
 #include "pages.h"
 #include "core/features.h"
 #include "charts.h"
+#include "theme.h"
 #include "widgets.h"
 #include "core/finance.h"
 #include "core/period.h"
@@ -24,60 +25,21 @@ static char *dec(double v, int places) {
     return s;
 }
 
+static void open_pending(gpointer u) { (void)u; app_open_moves_pending(); }
 static void open_pay(gpointer id) { editor_pay_invoice(id); }
 static void open_tx(gpointer id) { Tx *t = app_tx(APP->state, id); if (t) editor_tx(t->kind, id); }
 
-/* quadro de valor; [sub_label] + [sub] aparecem embaixo quando sub > 0 ("a receber R$ …") */
-static GtkWidget *stat_box_full(const char *icon, const char *label, Cents v, const char *money_classes,
-                                const char *sub_label, Cents sub, const char *sub_classes) {
-    GtkWidget *b = w_vbox(4);
-    gtk_widget_add_css_class(b, "fin-stat");
-    gtk_widget_set_hexpand(b, TRUE);
-    w_add(b, icon ? w_icon_label(icon, label, "fin-muted caption") : w_label(label, "fin-muted caption"));
-    w_add(b, w_money(v, money_classes));
-    if (sub_label && sub > 0) {
-        GtkWidget *r = w_hbox(4);
-        w_add(r, w_label(sub_label, "fin-muted caption"));
-        w_add(r, w_money(sub, sub_classes));
-        w_add(b, r);
-    } else if (sub_label && !sub_classes) {
-        w_add(b, w_label(sub_label, "fin-muted caption"));
-    }
-    return b;
+/* "12 de janeiro" */
+static char *day_long(Day d) {
+    int y, m, dd;
+    day_to_ymd(d, &y, &m, &dd);
+    return g_strdup_printf("%d de %s", dd, br_month(day_ym(d)));
 }
 
-/* linha de dois quadros que vira coluna quando falta largura */
-static GtkWidget *stat_row(void) {
-    GtkWidget *f = gtk_flow_box_new();
-    gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(f), GTK_SELECTION_NONE);
-    gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(f), TRUE);
-    gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(f), 1);
-    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(f), 2);
-    gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(f), 10);
-    gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(f), 10);
-    gtk_widget_add_css_class(f, "fin-plain-flow");
-    return f;
-}
+static GtkWidget *grid_new(void);
 
-static GtkWidget *pending_box(const char *icon, const char *label, Cents pending, Cents realized, const char *word,
-                              const char *color, gboolean progress) {
-    g_autofree char *cls = g_strdup_printf("fin-money-mid %s", color);
-    GtkWidget *b = stat_box_full(icon, label, pending, cls, NULL, 0, NULL);
-    Cents total = pending + realized;
-    if (progress && total > 0) {
-        double frac = (double)realized / total;
-        w_add(b, w_level(frac, NULL));
-        g_autofree char *pct = dec(frac * 100, 0);
-        g_autofree char *t = app_hidden() ? g_strdup("Progresso oculto") : g_strdup_printf("%s%% %s", pct, word);
-        w_add(b, w_label(t, "fin-muted caption"));
-    } else {
-        w_add(b, w_label(!progress && pending > 0 ? "Contas e faturas em aberto até o fim do mês" : !progress ? "Tudo pago neste mês" : "Nada registrado neste mês",
-                         "fin-muted caption"));
-    }
-    return b;
-}
-
-static GtkWidget *hero(void) {
+/* o saldo gigante e o que entrou, saiu e falta no mês */
+static GtkWidget *hero(double px) {
     const AppState *s = APP->state;
     Ym ym = day_ym(APP->today);
     Flow f = month_flow(s, ym);
@@ -87,83 +49,173 @@ static GtkWidget *hero(void) {
     pend.to_receive += late.to_receive;
     pend.to_pay += late.to_pay;
     Cents bal = current_balance(s), fut = future_balance(s, ym_last(ym), APP->today);
-    GtkWidget *c = w_card("fin-hero");
+    GtkWidget *c = w_vbox(0);
+    gtk_widget_add_css_class(c, "fin-over");
 
-    GtkWidget *top = w_hbox(8);
-    /* a data já está no título da janela: o cartão diz só do que se trata */
-    GtkWidget *dl = w_label("Resumo de hoje", "heading");
-    gtk_widget_set_hexpand(dl, TRUE);
-    w_add(top, dl);
-    GtkWidget *priv = w_hbox(4); /* selo "Privado" com o ícone de escudo (Phosphor) */
-    gtk_widget_add_css_class(priv, "fin-badge");
-    gtk_widget_add_css_class(priv, "green");
-    gtk_widget_set_valign(priv, GTK_ALIGN_CENTER);
-    w_add(priv, w_icon("shield", 13));
-    w_add(priv, gtk_label_new("Privado"));
-    gtk_widget_set_tooltip_text(priv, "Seus dados ficam só neste computador, criptografados.");
-    w_add(top, priv);
-    w_add(c, top);
-
-    GtkWidget *r1 = stat_row();
-    gtk_widget_set_margin_top(r1, 10);
-    GtkWidget *sb = stat_box_full(NULL, "Saldo atual", bal, bal < 0 ? "fin-money-big fin-red" : "fin-money-big", NULL, 0, NULL);
+    char until[11];
+    day_br(ym_last(ym), until);
+    g_autofree char *bt = app_money(bal), *ft = app_money(fut);
+    GtkWidget *giant = w_giant("Saldo atual", bt, NULL, px, FALSE);
+    if (bal < 0) gtk_widget_add_css_class(giant, "fin-red");
     g_autofree char *accs = s->accounts->len == 1 ? g_strdup("Soma da sua conta, só com o que já foi pago ou recebido.")
                                                   : g_strdup_printf("Soma de %u contas, só com o que já foi pago ou recebido.", s->accounts->len);
-    w_add(sb, w_label_wrap(accs, "fin-muted caption"));
-    gtk_flow_box_append(GTK_FLOW_BOX(r1), sb);
-    char until[11];
-    g_autofree char *fl = g_strdup_printf("Saldo previsto até %s", day_br(ym_last(ym), until));
-    GtkWidget *fb = stat_box_full(NULL, fl, fut, fut < 0 ? "fin-money-big fin-red" : "fin-money-big fin-accent", NULL, 0, NULL);
-    w_add(fb, w_label_wrap("Considera valores pendentes, faturas e recorrências até esta data.", "fin-muted caption"));
-    gtk_flow_box_append(GTK_FLOW_BOX(r1), fb);
-    w_add(c, r1);
-    /* como o previsto foi calculado (só quando a conta fecha com os números da tela) */
+    gtk_widget_set_tooltip_text(giant, accs);
+    w_add(c, giant);
+    g_autofree char *fl = g_strdup_printf("Previsto em %.5s:", until);
+    GtkWidget *fw = w_sub_value(fl, ft);
+    /* como o previsto foi calculado (com a conta só quando ela fecha com os números da tela) */
     if (!app_hidden() && (pend.to_receive > 0 || pend.to_pay > 0) && bal + pend.to_receive - pend.to_pay == fut) {
         g_autofree char *b0 = money_fmt(bal), *b1 = money_fmt(pend.to_receive), *b2 = money_fmt(pend.to_pay);
         g_autofree char *ex = g_strdup_printf("Hoje %s + %s a receber − %s a pagar", b0, b1, b2);
-        w_add(c, w_label_wrap(ex, "fin-muted caption"));
-    }
-    /* o que ainda falta entrar e sair no mês; realizado e pendente ficam separados (em despesas, sem
-     * porcentagem: faturas abertas podem corresponder a compras já lançadas e contariam duas vezes) */
-    GtkWidget *r2 = stat_row();
-    gtk_flow_box_append(GTK_FLOW_BOX(r2), pending_box("arrow-upward", "Falta receber", pend.to_receive, f.income, "recebido", "fin-green", TRUE));
-    gtk_flow_box_append(GTK_FLOW_BOX(r2), pending_box("arrow-downward", "Falta pagar", pend.to_pay, f.expense, "pago", "fin-red", FALSE));
-    w_add(c, r2);
+        gtk_widget_set_tooltip_text(fw, ex);
+    } else gtk_widget_set_tooltip_text(fw, "Considera valores pendentes, faturas e recorrências até esta data.");
+    w_add(c, fw);
+
+    GtkWidget *g = gtk_grid_new();
+    gtk_grid_set_column_homogeneous(GTK_GRID(g), TRUE);
+    gtk_grid_set_column_spacing(GTK_GRID(g), 10);
+    gtk_grid_set_row_spacing(GTK_GRID(g), 10);
+    gtk_widget_set_margin_top(g, 16);
+    g_autofree char *v1 = app_money(f.income), *v2 = app_money(f.expense), *v3 = app_money(pend.to_receive), *v4 = app_money(pend.to_pay);
+    /* "Ocultar valores" também oculta as porcentagens; sem receita no mês não há porcentagem */
+    g_autofree char *used = f.income > 0 && !app_hidden() ? dec(f.expense * 100.0 / f.income, 0) : NULL;
+    g_autofree char *gl = used ? g_strdup_printf("Gastos · %s%% do que entrou", used) : g_strdup("Gastos");
+    GtkWidget *a = w_stat("arrow-upward", "green", "Recebidos", v1, NULL), *b = w_stat("arrow-downward", "red", gl, v2, NULL);
+    gtk_widget_set_tooltip_text(a, "Receitas já recebidas neste mês");
+    gtk_widget_set_tooltip_text(b, used ? gl : "Despesas já pagas neste mês");
+    GtkWidget *d = w_stat("payments", "green", "Falta receber", v3, NULL), *e = w_stat("receipt-long", "red", "Falta pagar", v4, NULL);
+    gtk_widget_set_tooltip_text(d, "Receitas pendentes até o fim do mês");
+    gtk_widget_set_tooltip_text(e, "Contas e faturas em aberto até o fim do mês");
+    gtk_grid_attach(GTK_GRID(g), a, 0, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(g), b, 1, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(g), d, 0, 1, 1, 1);
+    gtk_grid_attach(GTK_GRID(g), e, 1, 1, 1, 1);
+    w_add(c, g);
     if (!app_hidden() && (late.to_pay > 0 || late.to_receive > 0)) {
         g_autofree char *lp = money_fmt(late.to_pay), *lr = money_fmt(late.to_receive);
         g_autofree char *lt = late.to_pay > 0 && late.to_receive > 0
             ? g_strdup_printf("Inclui atrasos de meses anteriores: %s a receber e %s a pagar.", lr, lp)
             : late.to_pay > 0 ? g_strdup_printf("Inclui %s em atraso de meses anteriores.", lp)
                               : g_strdup_printf("Inclui %s a receber de meses anteriores.", lr);
-        w_add(c, w_label_wrap(lt, "fin-muted caption"));
+        GtkWidget *l = w_label_wrap(lt, "fin-sub caption");
+        gtk_widget_set_margin_top(l, 8);
+        w_add(c, l);
     }
-
-    /* a barra de uso das receitas só aparece quando já entrou alguma receita */
-    if (f.income > 0) {
-        GtkWidget *bar = w_level((double)f.expense / f.income, f.expense > f.income ? "over" : NULL);
-        gtk_widget_set_margin_top(bar, 8);
-        w_add(c, bar);
-        GtkWidget *row = w_hbox(8);
-        if (app_hidden()) {
-            /* "Ocultar valores" também oculta as porcentagens */
-            w_add(row, w_label_wrap("Uso das receitas oculto.", "fin-muted caption heading"));
-        } else {
-            double used = f.expense * 100.0 / f.income;
-            g_autofree char *u = dec(used, 1);
-            g_autofree char *msg = g_strdup_printf("Despesas equivalem a %s%% das receitas recebidas.", u);
-            GtkWidget *ml = w_label_wrap(msg, "fin-muted caption heading");
-            gtk_widget_set_hexpand(ml, TRUE);
-            w_add(row, ml);
-            g_autofree char *sv = dec(MAX(0.0, 100 - used), 0);
-            g_autofree char *badge = g_strdup_printf("%s%% economizado", sv);
-            GtkWidget *b = w_badge(badge, "accent");
-            gtk_widget_set_valign(b, GTK_ALIGN_CENTER);
-            w_add(row, b);
-        }
-        w_add(c, row);
-    }
-    /* os botões Receita/Despesa/Meta saíram: os botões do topo da janela e os atalhos fazem o mesmo */
     return c;
+}
+
+/* a conta vencida há mais tempo, com o botão que resolve; NULL se nada está atrasado */
+static GtkWidget *overdue_card(void) {
+    g_autoptr(GPtrArray) r = upcoming_dues(APP->state, APP->today, 100);
+    guint late = 0;
+    while (late < r->len && ((Reminder *)r->pdata[late])->date < APP->today) late++;
+    if (!late) return NULL;
+    const Reminder *m = r->pdata[0];
+    gboolean inv = m->type == REMINDER_INVOICE_DUE;
+    GtkWidget *c = w_card(NULL);
+    GtkWidget *row = w_hbox(12);
+    GtkWidget *t = w_vbox(0);
+    gtk_widget_set_hexpand(t, TRUE);
+    g_autofree char *d = day_long(m->date);
+    g_autofree char *when = g_strdup_printf("Venceu em %s", d);
+    w_add(t, w_label(when, "fin-late caption"));
+    w_add(t, w_label(m->title, "fin-value"));
+    w_add(t, w_label(NULL, NULL));
+    g_autofree char *v = app_money(m->amount);
+    gtk_label_set_text(GTK_LABEL(gtk_widget_get_last_child(t)), v);
+    w_add(row, t);
+    GtkWidget *b = w_button(inv ? "Pagar fatura" : "Já paguei", NULL, "fin-ink", inv ? open_pay : tx_toggle_paid, g_strdup(m->ref_id), g_free);
+    gtk_widget_set_valign(b, GTK_ALIGN_CENTER);
+    g_autofree char *tip = inv ? g_strdup_printf("Pagar a %s", m->title) : g_strdup_printf("Marcar “%s” como pago", m->title);
+    gtk_widget_set_tooltip_text(b, tip);
+    w_add(row, b);
+    w_add(c, row);
+    if (late > 1) {
+        g_autofree char *more = late == 2 ? g_strdup("Mais 1 conta atrasada") : g_strdup_printf("Mais %u contas atrasadas", late - 1);
+        w_add(c, w_more_link(more, open_pending, NULL, NULL));
+    }
+    return c;
+}
+
+/* ---------------------------------------------------------------- blocos: fatura, limite e metas */
+
+static void go_money(gpointer u) { (void)u; app_show_page(PAGE_MONEY); }
+static void new_goal(gpointer u) { (void)u; editor_goal(NULL); }
+static void new_limit(gpointer u) { (void)u; editor_limit(NULL); }
+static void open_goal(gpointer id) { editor_goal(id); }
+static void open_limit(gpointer cat) { editor_limit(cat); }
+
+static char *due_in(Day d) {
+    int n = (int)(d - APP->today);
+    return n < 0 ? g_strdup("venceu") : n == 0 ? g_strdup("vence hoje") : n == 1 ? g_strdup("vence amanhã") : g_strdup_printf("vence em %d dias", n);
+}
+
+static GtkWidget *tiles(int cols) {
+    const AppState *s = APP->state;
+    GtkWidget *t[4];
+    int n = 0;
+    /* a fatura que vence primeiro */
+    const Card *best = NULL;
+    CardStatus bs = {0};
+    Invoice bi = {0};
+    for (guint i = 0; i < s->cards->len; i++) {
+        const Card *k = s->cards->pdata[i];
+        CardStatus st;
+        card_status(s, k, APP->today, &st);
+        const Invoice *cur = card_status_current(&st);
+        if (cur && invoice_open(cur) > 0 && (!best || cur->due < bi.due)) { best = k; bi = *cur; bs.used = st.used; }
+        card_status_clear(&st);
+    }
+    if (best) {
+        g_autofree char *l = g_strdup_printf("Fatura %s", best->name), *v = app_money(invoice_open(&bi)), *sub = due_in(bi.due);
+        g_autofree char *tip = app_hidden() || best->limit <= 0 ? g_strdup("Pagar fatura")
+                                            : g_strdup_printf("Pagar fatura. %d%% do limite do cartão em uso", (int)floor(bs.used * 100.0 / best->limit + 0.5));
+        t[n++] = w_tile("credit-card", "purple", best->limit > 0 ? (double)bs.used / best->limit : -1, l, v, sub, tip, open_pay, g_strdup(best->id), g_free);
+    }
+    /* o limite de gasto mais perto de acabar */
+    if (feature_visible(s, FEATURE_LIMITS)) {
+        const Limit *lm = NULL;
+        double worst = -1;
+        Cents lu = 0;
+        for (guint i = 0; i < s->limits->len; i++) {
+            const Limit *l = s->limits->pdata[i];
+            Cents u = budget_usage(s, day_ym(APP->today), l->category);
+            double k = l->value > 0 ? (double)u / l->value : 0;
+            if (k > worst) { worst = k; lm = l; lu = u; }
+        }
+        if (lm) {
+            gboolean over = lu > lm->value;
+            g_autofree char *m = app_money(over ? lu - lm->value : lm->value - lu);
+            g_autofree char *sub = over ? g_strdup_printf("passou %s", m) : g_strdup_printf("%s livres", m);
+            t[n++] = w_tile("speed", over ? "red" : "blue", worst, "Limite", lm->category, sub, "Editar limite", open_limit, g_strdup(lm->category), g_free);
+        } else t[n++] = w_tile("speed", "blue", -1, "Limites", "Definir um limite", "o app avisa quando estiver perto", "Quanto gastar por categoria em cada mês", new_limit, NULL, NULL);
+    }
+    if (feature_visible(s, FEATURE_GOALS)) {
+        if (!s->goals->len) t[n++] = w_tile("flag", "orange", -1, "Metas", "Criar uma meta", "viagem, reserva ou compra", "Juntar dinheiro para um objetivo", new_goal, NULL, NULL);
+        for (guint i = 0; i < s->goals->len && n < 4; i++) {
+            const Goal *g = s->goals->pdata[i];
+            Cents left = MAX(0, g->target - g->saved);
+            g_autofree char *v = left > 0 ? app_money(left) : g_strdup("Completa");
+            t[n++] = w_tile("flag", "orange", g->target > 0 ? MIN(1.0, (double)g->saved / g->target) : 0, g->name, v, left > 0 ? "para completar" : "meta alcançada",
+                            "Editar meta, guardar ou retirar valor", open_goal, g_strdup(g->id), g_free);
+        }
+    }
+    if (!n) return NULL;
+    cols = MIN(cols, n);
+    GtkWidget *box = w_vbox(6);
+    GtkWidget *g = gtk_grid_new();
+    gtk_grid_set_column_homogeneous(GTK_GRID(g), TRUE);
+    gtk_grid_set_column_spacing(GTK_GRID(g), 14);
+    gtk_grid_set_row_spacing(GTK_GRID(g), 14);
+    for (int i = 0; i < n; i++) gtk_grid_attach(GTK_GRID(g), t[i], i % cols, i / cols, i == n - 1 ? cols - i % cols : 1, 1);
+    w_add(box, g);
+    int shown_goals = 0;
+    for (guint i = 0; i < s->goals->len; i++) shown_goals++;
+    if (s->limits->len > 1 || shown_goals > 2 || s->cards->len > 1) {
+        GtkWidget *more = w_more_link("Ver tudo em Meu dinheiro", go_money, NULL, NULL);
+        w_add(box, more);
+    }
+    return box;
 }
 
 /* ---------------------------------------------------------------- assistente no Início */
@@ -182,22 +234,24 @@ static void open_moves(gpointer p) { OpenMoves *o = p; app_open_moves(o->query, 
 
 GtkWidget *tip_item(const Insight *t, gboolean dismissible);
 GtkWidget *tip_item(const Insight *t, gboolean dismissible) {
-    GtkWidget *b = w_vbox(4);
+    GtkWidget *b = w_vbox(3);
     gtk_widget_add_css_class(b, "fin-tip");
-    w_add(b, w_eyebrow(insight_type_label(t->type)));
-    w_add(b, w_label_wrap(t->title, "heading"));
-    w_add(b, w_label_wrap(t->text, NULL));
-    w_add(b, w_why(t->why));
-    GtkWidget *row = w_hbox(8);
+    w_add(b, w_label_wrap(insight_type_label(t->type), "fin-sub caption"));
+    w_add(b, w_label_wrap(t->title, "fin-strong"));
+    w_add(b, w_label_wrap(t->text, "fin-sub"));
+    GtkWidget *row = w_hbox(14), *why = NULL;
+    w_add(row, w_why_link(t->why, &why));
     if (t->query || t->from != DAY_NONE) {
         OpenMoves *o = g_new0(OpenMoves, 1);
         o->query = g_strdup(t->query);
         o->from = t->from;
         o->to = t->to;
-        w_add(row, w_pill("Ver lançamentos", open_moves, o, open_moves_free));
+        w_add(row, w_button("Ver lançamentos", NULL, "flat fin-link", open_moves, o, open_moves_free));
     }
-    if (dismissible) w_add(row, w_pill("Dispensar", dismiss_tip, g_strdup(t->id), g_free));
-    if (gtk_widget_get_first_child(row)) w_add(b, row);
+    if (dismissible) w_add(row, w_button("Dispensar", NULL, "flat fin-link", dismiss_tip, g_strdup(t->id), g_free));
+    gtk_widget_set_margin_top(row, 2);
+    w_add(b, row);
+    w_add(b, why);
     return b;
 }
 
@@ -210,20 +264,14 @@ static GtkWidget *assistant_card(void) {
     Prefs *pr = APP->prefs;
     if (!pr->assist_tips && !pr->assist_ask) return NULL;
     GtkWidget *c = w_card(NULL);
-    GtkWidget *eb = w_hbox(6);
-    w_add(eb, w_icon("auto-awesome", 14));
-    GtkWidget *ebl = w_eyebrow("Assistente · neste computador");
-    gtk_widget_set_hexpand(ebl, TRUE);
-    w_add(eb, ebl);
-    w_add(c, eb);
+    w_add(c, w_card_head("Assistente", w_label("neste computador", "fin-muted caption")));
     int visible = 0;
     if (pr->assist_tips) {
         MonthReport *r = insights_report(APP->state, APP->today, app_money_fmt());
         GPtrArray *lines = r->highlights->len ? r->highlights : r->lines;
         guint n = r->highlights->len ? lines->len : MIN(1u, lines->len);
         for (guint i = 0; i < n; i++) {
-            g_autofree char *l = g_strdup_printf("• %s", (char *)lines->pdata[i]);
-            w_add(c, w_label_wrap(l, NULL));
+            w_add(c, w_label_wrap(lines->pdata[i], NULL));
         }
         month_report_free(r);
         g_autoptr(GPtrArray) tips = insights_tips(APP->state, APP->today, app_money_fmt());
@@ -247,25 +295,24 @@ static GtkWidget *assistant_card(void) {
 
 /* ---------------------------------------------------------------- próximos vencimentos */
 
-static void open_pending(gpointer u) { (void)u; app_open_moves_pending(); }
 static void due_pay_clicked(GtkButton *b, gpointer u) { (void)u; open_pay(g_object_get_data(G_OBJECT(b), "id")); }
 static void due_tx_clicked(GtkButton *b, gpointer u) { (void)u; open_tx(g_object_get_data(G_OBJECT(b), "id")); }
 
-/* "Hoje", "Amanhã", "Atrasado" ou "20 out" */
-static char *when_short(Day d) {
-    if (d < APP->today) return g_strdup("Atrasado");
-    if (d == APP->today) return g_strdup("Hoje");
-    if (d == APP->today + 1) return g_strdup("Amanhã");
-    int y, m, dd;
-    day_to_ymd(d, &y, &m, &dd);
-    return g_strdup_printf("%d %s", dd, BR_MONTHS_SHORT[m - 1]);
+/* "12 de janeiro · em 13 dias", "Hoje", "Amanhã" ou "Venceu em 6 de dezembro" */
+static char *when_text(Day d) {
+    g_autofree char *l = day_long(d);
+    int n = (int)(d - APP->today);
+    if (n < 0) return g_strdup_printf("Venceu em %s", l);
+    if (n == 0) return g_strdup_printf("%s · hoje", l);
+    if (n == 1) return g_strdup_printf("%s · amanhã", l);
+    return n <= 31 ? g_strdup_printf("%s · em %d dias", l, n) : g_strdup(l);
 }
 
 /* valor com sinal ("+ R$ 10,00" / "− R$ 10,00") */
 static GtkWidget *signed_money(Cents v, gboolean income) {
     g_autofree char *m = app_money(v);
     g_autofree char *t = g_strdup_printf("%s %s", income ? "+" : "−", m);
-    GtkWidget *l = w_label(t, income ? "fin-money fin-green" : "fin-money fin-red");
+    GtkWidget *l = w_label(t, income ? "fin-money fin-green" : "fin-money");
     gtk_label_set_ellipsize(GTK_LABEL(l), PANGO_ELLIPSIZE_NONE);
     gtk_label_set_xalign(GTK_LABEL(l), 1);
     return l;
@@ -274,14 +321,17 @@ static GtkWidget *signed_money(Cents v, gboolean income) {
 static GtkWidget *due_card(int limit) {
     const AppState *s = APP->state;
     GtkWidget *c = w_card(NULL);
-    g_autoptr(GPtrArray) r = upcoming_dues(s, APP->today, limit);
+    g_autoptr(GPtrArray) r = upcoming_dues(s, APP->today, limit + 1);
+    /* a mais atrasada já tem o próprio painel, com "Já paguei" */
+    if (r->len && ((Reminder *)r->pdata[0])->date < APP->today) g_ptr_array_remove_index(r, 0);
+    else if ((int)r->len > limit) g_ptr_array_remove_index(r, r->len - 1);
     w_add(c, w_card_head("Próximos vencimentos", r->len ? w_more_link("Ver todos", open_pending, NULL, NULL) : NULL));
     if (!r->len) {
         GtkWidget *row = w_hbox(12);
         gtk_widget_set_margin_top(row, 4);
         w_add(row, w_icon_tile("check", "green", FALSE));
         GtkWidget *t = w_vbox(1);
-        w_add(t, w_label("Nenhum pagamento pendente", "heading"));
+        w_add(t, w_label("Nenhum pagamento pendente", "fin-item"));
         w_add(t, w_label_wrap("Quando houver uma conta ou fatura, ela aparecerá aqui.", "fin-muted caption"));
         w_add(row, t);
         w_add(c, row);
@@ -297,15 +347,20 @@ static GtkWidget *due_card(int limit) {
         char d[11];
         g_autofree char *tip = g_strdup_printf("%s · %s %s", inv ? "Pagar fatura" : "Abrir lançamento", late ? "venceu em" : "vence em", day_br(m->date, d));
         gtk_widget_set_tooltip_text(btn, tip);
-        GtkWidget *row = w_hbox(10);
-        g_autofree char *when = when_short(m->date);
-        GtkWidget *wl = w_label(when, late ? "fin-late caption" : "fin-muted caption");
-        gtk_widget_set_size_request(wl, 64, -1);
-        w_add(row, wl);
-        GtkWidget *tl = w_label(m->title, NULL);
+        const Tx *tx = inv ? NULL : app_tx(s, m->ref_id);
+        const char *ic = inv ? "credit-card" : tx ? category_icon(tx->category) : NULL;
+        GtkWidget *row = w_hbox(12);
+        w_add(row, w_icon_tile(ic ? ic : "receipt-long", inv || !tx ? "purple" : category_color(tx->category), FALSE));
+        GtkWidget *tl = w_vbox(0);
         gtk_widget_set_hexpand(tl, TRUE);
+        gtk_widget_set_valign(tl, GTK_ALIGN_CENTER);
+        w_add(tl, w_label(m->title, "fin-item"));
+        g_autofree char *when = when_text(m->date);
+        w_add(tl, w_label(when, late ? "fin-late caption" : "fin-muted caption"));
         w_add(row, tl);
-        w_add(row, signed_money(m->amount, income));
+        GtkWidget *mv = income ? signed_money(m->amount, TRUE) : w_money(m->amount, NULL);
+        gtk_widget_set_valign(mv, GTK_ALIGN_CENTER);
+        w_add(row, mv);
         gtk_button_set_child(GTK_BUTTON(btn), row);
         g_object_set_data_full(G_OBJECT(btn), "id", g_strdup(m->ref_id), g_free);
         g_signal_connect(btn, "clicked", G_CALLBACK(inv ? due_pay_clicked : due_tx_clicked), NULL);
@@ -347,8 +402,8 @@ static GtkWidget *balance_card(void) {
         g_free(v);
         return c;
     }
-    w_add(c, chart_line_new(v, n, solid, labels, 190, desc));
-    w_add(c, w_label(solid < n - 1 ? "Linha cheia: realizado · tracejada: previsto até o fim do mês" : "Saldo realizado em cada dia do mês",
+    w_add(c, chart_line_new(v, n, solid, labels, 210, desc));
+    w_add(c, w_label(solid < n - 1 ? "Linha cheia: realizado. Tracejada: previsto até o fim do mês." : "Saldo realizado em cada dia do mês.",
                      "fin-muted caption"));
     g_free(v);
     return c;
@@ -379,7 +434,7 @@ static GtkWidget *flows_card(int months) {
         g_string_free(desc, TRUE);
         return c;
     }
-    w_add(c, chart_month_bars_new(yms, fl, months, 190, desc->str));
+    w_add(c, chart_month_bars_new(yms, fl, months, 200, desc->str));
     g_string_free(desc, TRUE);
     GtkWidget *leg = w_hbox(14);
     GtkWidget *a = w_icon_label("arrow-upward", "Receitas", "fin-green caption"), *b = w_icon_label("arrow-downward", "Despesas", "fin-red caption");
@@ -404,17 +459,23 @@ static GtkWidget *spend_card(void) {
         w_add(c, w_label_wrap("Ainda não há despesas pagas neste mês. As categorias em que você mais gasta aparecem aqui.", "fin-muted"));
         return c;
     }
-    for (guint i = 0; i < MIN(cats->len, 5u); i++) {
+    int n = (int)MIN(cats->len, 5u);
+    const char *names[5];
+    guint32 colors[5];
+    for (int i = 0; i < n; i++) names[i] = ((CatTotal *)cats->pdata[i])->name;
+    category_bar_colors(theme_palette(), names, n, colors);
+    for (int i = 0; i < n; i++) {
         CatTotal *ct = cats->pdata[i];
         GtkWidget *item = w_vbox(5);
-        gtk_widget_set_margin_top(item, 4);
+        gtk_widget_set_margin_top(item, 6);
+        gtk_widget_set_margin_bottom(item, 2);
         GtkWidget *top = w_hbox(8);
         GtkWidget *nl = w_label(ct->name, NULL);
         gtk_widget_set_hexpand(nl, TRUE);
         w_add(top, nl);
         w_add(top, w_money(ct->value, NULL));
         w_add(item, top);
-        w_add(item, w_level(max > 0 ? (double)ct->value / max : 0, NULL));
+        w_add(item, w_bar(max > 0 ? (double)ct->value / max : 0, colors[i]));
         w_add(c, item);
     }
     return c;
@@ -446,8 +507,8 @@ static GtkWidget *recent_card(int cols, int count) {
         return c;
     }
     GtkWidget *g = gtk_grid_new();
-    gtk_grid_set_column_spacing(GTK_GRID(g), 24);
-    gtk_grid_set_row_spacing(GTK_GRID(g), 2);
+    gtk_grid_set_column_spacing(GTK_GRID(g), 28);
+    gtk_grid_set_row_spacing(GTK_GRID(g), 0);
     gtk_grid_set_column_homogeneous(GTK_GRID(g), TRUE);
     guint n = MIN(all->len, (guint)count);
     for (guint i = 0; i < n; i++) {
@@ -459,7 +520,7 @@ static GtkWidget *recent_card(int cols, int count) {
         w_add(row, w_icon_tile(category_icon(t->category) ? category_icon(t->category) : "more-horiz", category_color(t->category), FALSE));
         GtkWidget *tx = w_vbox(1);
         gtk_widget_set_hexpand(tx, TRUE);
-        w_add(tx, w_label(t->desc, "heading"));
+        w_add(tx, w_label(t->desc, "fin-item"));
         char d[11];
         g_autofree char *sub = g_strdup_printf("%s · %s%s", t->category, day_br(t->date, d), t->paid || tx_is_card(t) ? "" : " · pendente");
         w_add(tx, w_label(sub, "fin-muted caption"));
@@ -470,93 +531,12 @@ static GtkWidget *recent_card(int cols, int count) {
         gtk_button_set_child(GTK_BUTTON(btn), row);
         g_object_set_data_full(G_OBJECT(btn), "id", g_strdup(t->id), g_free);
         g_signal_connect(btn, "clicked", G_CALLBACK(recent_clicked), NULL);
-        gtk_grid_attach(GTK_GRID(g), btn, (int)(i % cols), (int)(i / cols), 1, 1);
+        GtkWidget *cell = w_vbox(0);
+        if ((int)i >= cols) w_add(cell, w_sep());
+        w_add(cell, btn);
+        gtk_grid_attach(GTK_GRID(g), cell, (int)(i % cols), (int)(i / cols), 1, 1);
     }
     w_add(c, g);
-    return c;
-}
-
-/* ---------------------------------------------------------------- metas e limites */
-
-static void go_money(gpointer u) { (void)u; app_show_page(PAGE_MONEY); }
-static void new_goal(gpointer u) { (void)u; editor_goal(NULL); }
-static void new_limit(gpointer u) { (void)u; editor_limit(NULL); }
-static void goal_clicked(GtkButton *b, gpointer u) { (void)u; editor_goal(g_object_get_data(G_OBJECT(b), "id")); }
-
-static GtkWidget *goals_card(void) {
-    const AppState *s = APP->state;
-    GtkWidget *c = w_card(NULL);
-    w_add(c, w_card_head("Metas", s->goals->len ? w_more_link("Ver todas", go_money, NULL, NULL) : NULL));
-    if (!s->goals->len) {
-        w_add(c, w_label_wrap("Uma meta ajuda a juntar dinheiro para uma viagem, uma reserva ou uma compra.", "fin-muted"));
-        GtkWidget *b = w_button("Criar uma meta", "add", "fin-pill", new_goal, NULL, NULL);
-        gtk_widget_set_halign(b, GTK_ALIGN_START);
-        w_add(c, b);
-        return c;
-    }
-    for (guint i = 0; i < MIN(s->goals->len, 3u); i++) {
-        Goal *g = s->goals->pdata[i];
-        double frac = g->target > 0 ? (double)g->saved / g->target : 0;
-        GtkWidget *btn = gtk_button_new();
-        gtk_widget_add_css_class(btn, "fin-line");
-        gtk_widget_set_tooltip_text(btn, "Editar meta, guardar ou retirar valor");
-        GtkWidget *b = w_vbox(5);
-        GtkWidget *top = w_hbox(8);
-        GtkWidget *nl = w_label(g->name, "heading");
-        gtk_widget_set_hexpand(nl, TRUE);
-        w_add(top, nl);
-        g_autofree char *pct = dec(MIN(frac, 1.0) * 100, 0);
-        g_autofree char *pt = app_hidden() ? g_strdup("••%") : g_strdup_printf("%s%%", pct);
-        w_add(top, w_label(pt, "fin-green heading"));
-        w_add(b, top);
-        w_add(b, w_level(frac, "green"));
-        g_autofree char *sv = app_money(g->saved), *tg = app_money(g->target);
-        g_autofree char *info = g_strdup_printf("%s de %s", sv, tg);
-        w_add(b, w_label(info, "fin-muted caption"));
-        gtk_button_set_child(GTK_BUTTON(btn), b);
-        g_object_set_data_full(G_OBJECT(btn), "id", g_strdup(g->id), g_free);
-        g_signal_connect(btn, "clicked", G_CALLBACK(goal_clicked), NULL);
-        w_add(c, btn);
-    }
-    return c;
-}
-
-static void limit_clicked(GtkButton *b, gpointer u) { (void)u; editor_limit(g_object_get_data(G_OBJECT(b), "cat")); }
-
-static GtkWidget *limits_card(void) {
-    const AppState *s = APP->state;
-    Ym ym = day_ym(APP->today);
-    GtkWidget *c = w_card(NULL);
-    w_add(c, w_card_head("Limites do mês", s->limits->len ? w_more_link("Ajustar", go_money, NULL, NULL) : NULL));
-    if (!s->limits->len) {
-        w_add(c, w_label_wrap("Defina quanto quer gastar por categoria; o Finan+ avisa quando estiver perto.", "fin-muted"));
-        GtkWidget *b = w_button("Definir um limite", "add", "fin-pill", new_limit, NULL, NULL);
-        gtk_widget_set_halign(b, GTK_ALIGN_START);
-        w_add(c, b);
-        return c;
-    }
-    for (guint i = 0; i < MIN(s->limits->len, 4u); i++) {
-        Limit *l = s->limits->pdata[i];
-        Cents u = budget_usage(s, ym, l->category);
-        double pct = l->value > 0 ? (double)u / l->value : 0;
-        GtkWidget *btn = gtk_button_new();
-        gtk_widget_add_css_class(btn, "fin-line");
-        gtk_widget_set_tooltip_text(btn, "Editar limite");
-        GtkWidget *b = w_vbox(5);
-        GtkWidget *top = w_hbox(4);
-        GtkWidget *nl = w_label(l->category, NULL);
-        gtk_widget_set_hexpand(nl, TRUE);
-        w_add(top, nl);
-        w_add(top, w_money(u, u > l->value ? "fin-red" : NULL));
-        w_add(top, w_label(" / ", "fin-muted"));
-        w_add(top, w_money(l->value, "fin-muted"));
-        w_add(b, top);
-        w_add(b, w_level(pct, u > l->value ? "over" : pct >= 0.8 ? "warn" : NULL));
-        gtk_button_set_child(GTK_BUTTON(btn), b);
-        g_object_set_data_full(G_OBJECT(btn), "cat", g_strdup(l->category), g_free);
-        g_signal_connect(btn, "clicked", G_CALLBACK(limit_clicked), NULL);
-        w_add(c, btn);
-    }
     return c;
 }
 
@@ -567,6 +547,7 @@ static GtkWidget *grid_new(void) {
     gtk_grid_set_column_spacing(GTK_GRID(g), 18);
     gtk_grid_set_row_spacing(GTK_GRID(g), 18);
     gtk_grid_set_column_homogeneous(GTK_GRID(g), TRUE);
+    gtk_widget_set_vexpand(g, FALSE); /* a altura é a do conteúdo, mesmo com sobra na janela */
     return g;
 }
 
@@ -581,40 +562,49 @@ void page_home_refresh(void) {
     if (!body || !APP->state) return;
     w_clear(body);
     Layout l = APP->layout;
-    const AppState *st = APP->state;
-    GtkWidget *hero_w = hero(), *assist = feature_visible(st, FEATURE_ASSISTANT) ? assistant_card() : NULL;
-    if (l == LAYOUT_XWIDE) {
-        /* três colunas (a primeira com o dobro da largura), três linhas */
-        GtkWidget *g = grid_new();
-        put(g, hero_w, 0, 0, 2);
-        put(g, due_card(5), 2, 0, assist ? 1 : 2);
-        put(g, assist, 3, 0, 1);
-        put(g, balance_card(), 0, 1, 2);
-        put(g, flows_card(5), 2, 1, 1);
-        put(g, spend_card(), 3, 1, 1);
-        put(g, recent_card(2, 6), 0, 2, 2);
-        put(g, (feature_visible(st, FEATURE_GOALS) ? goals_card() : NULL), 2, 2, 1);
-        put(g, (feature_visible(st, FEATURE_LIMITS) ? limits_card() : NULL), 3, 2, 1);
-        w_add(body, g);
+    g_autofree char *dl = day_long(APP->today);
+    static const char *const WEEK[] = {"Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"};
+    w_add(body, w_page_head(WEEK[day_weekday(APP->today) - 1], dl, NULL));
+    GtkWidget *assist = feature_visible(APP->state, FEATURE_ASSISTANT) ? assistant_card() : NULL;
+    GtkWidget *top = w_vbox(16);
+    w_add(top, hero(l == LAYOUT_XWIDE ? 84 : l == LAYOUT_NARROW ? 50 : l == LAYOUT_MEDIUM ? 56 : 68));
+    GtkWidget *od = overdue_card();
+    if (od) { gtk_widget_set_valign(od, GTK_ALIGN_END); gtk_widget_set_vexpand(od, TRUE); }
+    w_add(top, od);
+    if (l == LAYOUT_NARROW) {
+        GtkWidget *all[] = {top, tiles(2), due_card(3), assist, balance_card(), spend_card(), flows_card(4), recent_card(1, 5)};
+        for (guint i = 0; i < G_N_ELEMENTS(all); i++) if (all[i]) { gtk_widget_set_valign(all[i], GTK_ALIGN_START); w_add(body, all[i]); }
         return;
     }
-    if (l == LAYOUT_NARROW) {
-        GtkWidget *all[] = {hero_w, due_card(3), assist, balance_card(), spend_card(), flows_card(4), (feature_visible(st, FEATURE_GOALS) ? goals_card() : NULL), (feature_visible(st, FEATURE_LIMITS) ? limits_card() : NULL), recent_card(1, 5)};
-        for (guint i = 0; i < G_N_ELEMENTS(all); i++) if (all[i]) { gtk_widget_set_valign(all[i], GTK_ALIGN_START); w_add(body, all[i]); }
+    if (l == LAYOUT_XWIDE) {
+        /* três colunas (4, 3 e 3 décimos da largura) */
+        GtkWidget *g = grid_new();
+        put(g, top, 0, 0, 4);
+        put(g, due_card(5), 4, 0, assist ? 3 : 6);
+        put(g, assist, 7, 0, 3);
+        w_add(body, g);
+        w_add(body, tiles(4));
+        g = grid_new();
+        put(g, balance_card(), 0, 0, 4);
+        put(g, flows_card(5), 4, 0, 3);
+        put(g, spend_card(), 7, 0, 3);
+        w_add(body, g);
+        w_add(body, recent_card(3, 6));
         return;
     }
     /* duas colunas iguais */
     GtkWidget *g = grid_new();
-    put(g, hero_w, 0, 0, 1);
+    put(g, top, 0, 0, 1);
     put(g, due_card(5), 1, 0, 1);
-    put(g, balance_card(), 0, 1, assist ? 1 : 2);
-    put(g, assist, 1, 1, 1);
-    put(g, flows_card(5), 0, 2, 1);
-    put(g, spend_card(), 1, 2, 1);
-    put(g, (feature_visible(st, FEATURE_GOALS) ? goals_card() : NULL), 0, 3, 1);
-    put(g, (feature_visible(st, FEATURE_LIMITS) ? limits_card() : NULL), 1, 3, 1);
-    put(g, recent_card(2, 6), 0, 4, 2);
     w_add(body, g);
+    w_add(body, tiles(4));
+    g = grid_new();
+    put(g, balance_card(), 0, 0, assist ? 1 : 2);
+    put(g, assist, 1, 0, 1);
+    put(g, flows_card(5), 0, 1, 1);
+    put(g, spend_card(), 1, 1, 1);
+    w_add(body, g);
+    w_add(body, recent_card(2, 6));
 }
 
 GtkWidget *page_home_new(void) {
@@ -627,8 +617,8 @@ GtkWidget *page_home_new(void) {
     body = w_vbox(18);
     gtk_widget_set_margin_start(body, 24);
     gtk_widget_set_margin_end(body, 24);
-    gtk_widget_set_margin_top(body, 20);
-    gtk_widget_set_margin_bottom(body, 32);
+    gtk_widget_set_margin_top(body, 6);
+    gtk_widget_set_margin_bottom(body, 28);
     adw_clamp_set_child(ADW_CLAMP(clamp), body);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), clamp);
     return sw;

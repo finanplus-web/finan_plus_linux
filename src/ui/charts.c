@@ -3,6 +3,7 @@
  */
 #include "charts.h"
 #include "app.h"
+#include "ground.h"
 #include "theme.h"
 #include "core/report.h"
 #include <math.h>
@@ -12,7 +13,7 @@
 static PangoLayout *axis_layout(GtkWidget *w) {
     PangoLayout *lay = gtk_widget_create_pango_layout(w, NULL);
     PangoFontDescription *fd = pango_font_description_copy(pango_context_get_font_description(gtk_widget_get_pango_context(w)));
-    pango_font_description_set_size(fd, 8 * PANGO_SCALE);
+    pango_font_description_set_size(fd, 9 * PANGO_SCALE);
     pango_layout_set_font_description(lay, fd);
     pango_font_description_free(fd);
     return lay;
@@ -40,7 +41,7 @@ static double axis_width(PangoLayout *lay, Cents bottom, Cents top, Cents step) 
 }
 
 static void grid_line(cairo_t *cr, const FinPalette *pal, double x0, double x1, double y) {
-    theme_cairo(cr, (pal->muted & 0x00FFFFFF) | 0x2E000000);
+    theme_cairo(cr, pal->line);
     cairo_set_line_width(cr, 1);
     cairo_move_to(cr, x0, floor(y) + 0.5);
     cairo_line_to(cr, x1, floor(y) + 0.5);
@@ -103,18 +104,13 @@ static void draw_line(GtkDrawingArea *a, cairo_t *cr, int w, int h, gpointer p) 
         return;
     }
     int solid = CLAMP(d->solid, 0, d->n - 1);
-    /* área sob a parte realizada */
-    cairo_pattern_t *grad = cairo_pattern_create_linear(0, ytop, 0, ybot);
-    guint32 ac = pal->accent;
-    cairo_pattern_add_color_stop_rgba(grad, 0, ((ac >> 16) & 255) / 255.0, ((ac >> 8) & 255) / 255.0, (ac & 255) / 255.0, 0.22);
-    cairo_pattern_add_color_stop_rgba(grad, 1, ((ac >> 16) & 255) / 255.0, ((ac >> 8) & 255) / 255.0, (ac & 255) / 255.0, 0.02);
+    /* área sob a parte realizada, em cor lisa */
     cairo_move_to(cr, X(0), ybot);
     for (int i = 0; i <= solid; i++) cairo_line_to(cr, X(i), Y(d->v[i]));
     cairo_line_to(cr, X(solid), ybot);
     cairo_close_path(cr);
-    cairo_set_source(cr, grad);
+    theme_cairo(cr, theme_alpha(pal->w_blue, 0.7));
     cairo_fill(cr);
-    cairo_pattern_destroy(grad);
     /* linha realizada */
     cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
@@ -134,8 +130,11 @@ static void draw_line(GtkDrawingArea *a, cairo_t *cr, int w, int h, gpointer p) 
     }
     /* ponto de hoje com o valor */
     double px = X(solid), py = Y(d->v[solid]);
+    theme_cairo(cr, pal->surface);
+    cairo_arc(cr, px, py, 7, 0, 2 * G_PI);
+    cairo_fill(cr);
     theme_cairo(cr, pal->accent);
-    cairo_arc(cr, px, py, 4.5, 0, 2 * G_PI);
+    cairo_arc(cr, px, py, 5, 0, 2 * G_PI);
     cairo_fill(cr);
     g_autofree char *now = report_compact(d->v[solid]);
     pango_layout_set_text(lay, now, -1);
@@ -143,7 +142,7 @@ static void draw_line(GtkDrawingArea *a, cairo_t *cr, int w, int h, gpointer p) 
     pango_layout_get_pixel_size(lay, &tw, &th);
     /* rótulo à esquerda do ponto, para não cruzar a linha da previsão */
     double tx = CLAMP(px - tw - 8, left + 2, right - tw), ty = py - th - 8 < 0 ? py + 8 : py - th - 6;
-    theme_cairo(cr, pal->accent);
+    theme_cairo(cr, pal->text);
     cairo_move_to(cr, tx, ty);
     pango_cairo_show_layout(cr, lay);
 #undef X
@@ -179,52 +178,40 @@ static void draw_bars(GtkDrawingArea *a, cairo_t *cr, int w, int h, gpointer p) 
     gboolean hidden = app_hidden();
     Cents max = 0;
     for (int i = 0; i < m->n; i++) max = MAX(max, MAX(m->f[i].income, m->f[i].expense));
-    Cents step = report_nice_step(MAX(max, 100), 3);
-    Cents top = MAX(step, ((max + step - 1) / step) * step);
+    if (max < 1) max = 1;
     PangoLayout *lay = axis_layout(GTK_WIDGET(a));
-    double left = hidden ? 8 : axis_width(lay, 0, top, step), bottom = h - 22, ch = bottom - 10;
-    for (Cents v = 0; v <= top; v += step) {
-        double y = bottom - ch * v / top;
-        grid_line(cr, pal, left, w - 4, y);
-        if (!hidden) {
-            g_autofree char *t = report_compact(v);
-            theme_cairo(cr, pal->muted);
-            text_at(cr, lay, t, left - 8, y, 1);
-        }
-    }
-    double slot = (w - 4 - left) / m->n;
-    double bw = MIN(24, slot * 0.28);
+    /* sem eixo: o valor de cada mês está na dica e no texto para leitores de tela */
+    double bottom = h - 24, ch = bottom - 4, slot = (double)w / m->n, bw = CLAMP(slot * 0.2, 6, 18);
     for (int i = 0; i < m->n; i++) {
-        double x = left + i * slot + slot / 2;
-        double hi = hidden ? 0 : ch * m->f[i].income / top, he = hidden ? 0 : ch * m->f[i].expense / top;
-        /* mês sem valor não ganha barra; valor muito pequeno ganha um traço mínimo para aparecer */
-        if (m->f[i].income > 0 || hidden) {
-            theme_cairo(cr, hidden ? pal->track : pal->green);
-            double hh = hidden ? ch * 0.5 : MAX(hi, 3);
+        double x = i * slot + slot / 2, k = i == m->n - 1 ? 1 : 0.55; /* o mês corrente em cor cheia */
+        for (int s = 0; s < 2; s++) {
+            Cents v = s ? m->f[i].expense : m->f[i].income;
+            /* mês sem valor não ganha barra; valor muito pequeno ganha um traço mínimo para aparecer */
+            if (v <= 0 && !hidden) continue;
+            double hh = hidden ? ch * (s ? 0.35 : 0.5) : MAX(ch * (double)v / (double)max, bw);
+            theme_cairo(cr, hidden ? pal->track : theme_alpha(s ? pal->red : pal->green, k));
+            double r = bw / 2, bx = s ? x + 2.5 : x - 2.5 - bw;
             cairo_new_sub_path(cr);
-            cairo_arc(cr, x - bw - 2 + 4, bottom - hh + 4, 4, G_PI, 1.5 * G_PI);
-            cairo_arc(cr, x - 2 - 4, bottom - hh + 4, 4, 1.5 * G_PI, 2 * G_PI);
-            cairo_line_to(cr, x - 2, bottom);
-            cairo_line_to(cr, x - bw - 2, bottom);
+            cairo_arc(cr, bx + r, bottom - hh + r, r, G_PI, 2 * G_PI);
+            cairo_arc(cr, bx + r, bottom - r, r, 0, G_PI);
             cairo_close_path(cr);
             cairo_fill(cr);
         }
-        if (m->f[i].expense > 0 || hidden) {
-            theme_cairo(cr, hidden ? pal->track : pal->red);
-            double hh = hidden ? ch * 0.35 : MAX(he, 3);
-            cairo_new_sub_path(cr);
-            cairo_arc(cr, x + 2 + 4, bottom - hh + 4, 4, G_PI, 1.5 * G_PI);
-            cairo_arc(cr, x + 2 + bw - 4, bottom - hh + 4, 4, 1.5 * G_PI, 2 * G_PI);
-            cairo_line_to(cr, x + 2 + bw, bottom);
-            cairo_line_to(cr, x + 2, bottom);
-            cairo_close_path(cr);
-            cairo_fill(cr);
-        }
-        g_autofree char *lab = g_strdup_printf("%s/%02d", BR_MONTHS_SHORT[ym_month(m->ym[i]) - 1], ym_year(m->ym[i]) % 100);
-        theme_cairo(cr, pal->muted);
-        text_at(cr, lay, lab, x, bottom + 12, 0.5);
+        theme_cairo(cr, i == m->n - 1 ? pal->text : pal->muted);
+        text_at(cr, lay, BR_MONTHS_SHORT[ym_month(m->ym[i]) - 1], x, bottom + 14, 0.5);
     }
     g_object_unref(lay);
+}
+
+static gboolean bars_tip(GtkWidget *w, int x, int y, gboolean kb, GtkTooltip *tip, gpointer p) {
+    (void)y;
+    Bars *m = p;
+    if (kb || m->n < 1) return FALSE;
+    int i = CLAMP(x * m->n / MAX(gtk_widget_get_width(w), 1), 0, m->n - 1);
+    g_autofree char *a = app_money(m->f[i].income), *b = app_money(m->f[i].expense), *my = br_month_year(m->ym[i]);
+    g_autofree char *t = g_strdup_printf("%s\nReceitas: %s\nDespesas: %s", my, a, b);
+    gtk_tooltip_set_text(tip, t);
+    return TRUE;
 }
 
 GtkWidget *chart_month_bars_new(const Ym *yms, const Flow *flows, int n, int height, const char *a11y) {
@@ -235,6 +222,8 @@ GtkWidget *chart_month_bars_new(const Ym *yms, const Flow *flows, int n, int hei
     gtk_widget_set_size_request(da, -1, height);
     gtk_widget_set_hexpand(da, TRUE);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(da), draw_bars, m, g_free);
+    gtk_widget_set_has_tooltip(da, TRUE);
+    g_signal_connect(da, "query-tooltip", G_CALLBACK(bars_tip), m);
     gtk_accessible_update_property(GTK_ACCESSIBLE(da), GTK_ACCESSIBLE_PROPERTY_LABEL, a11y ? a11y : "Gráfico de barras", -1);
     return da;
 }
@@ -250,52 +239,42 @@ static void rounded(cairo_t *cr, double x, double y, double w, double h, double 
     cairo_close_path(cr);
 }
 
-static void paint_window(cairo_t *cr, const FinPalette *p, double x, double y, double w, double h) {
+static void paint_window(cairo_t *cr, const FinPalette *p, double w, double h) {
     cairo_save(cr);
-    rounded(cr, x, y, w, h, 10);
+    rounded(cr, 0, 0, w, h, 16);
     cairo_clip(cr);
-    theme_cairo(cr, p->bg);
-    cairo_paint(cr);
-    if (!p->dark) {
-        /* os brilhos suaves do fundo do tema claro */
-        cairo_pattern_t *g = cairo_pattern_create_linear(x, y, x + w, y + h);
-        cairo_pattern_add_color_stop_rgba(g, 0, ((p->glow_a >> 16) & 255) / 255.0, ((p->glow_a >> 8) & 255) / 255.0, (p->glow_a & 255) / 255.0, 1);
-        cairo_pattern_add_color_stop_rgba(g, 1, ((p->glow_b >> 16) & 255) / 255.0, ((p->glow_b >> 8) & 255) / 255.0, (p->glow_b & 255) / 255.0, 1);
-        cairo_set_source(cr, g);
-        cairo_paint_with_alpha(cr, 0.8);
-        cairo_pattern_destroy(g);
-    }
+    ground_paint(cr, p, GROUND_BASE, 0, 0, w, h, h, p->bg);
     /* barra lateral com o item escolhido */
-    theme_cairo(cr, p->dark ? 0x14FFFFFF : 0x80FFFFFF);
-    cairo_rectangle(cr, x, y, w * 0.24, h);
+    double side = w * 0.22;
+    theme_cairo(cr, p->side);
+    cairo_rectangle(cr, 0, 0, side, h);
     cairo_fill(cr);
-    theme_cairo(cr, (p->accent & 0x00FFFFFF) | 0x40000000);
-    rounded(cr, x + 4, y + 8, w * 0.24 - 8, 7, 3.5);
+    theme_cairo(cr, p->nav_on);
+    rounded(cr, 5, 9, side - 10, 8, 4);
     cairo_fill(cr);
     for (int i = 0; i < 3; i++) {
-        theme_cairo(cr, (p->muted & 0x00FFFFFF) | 0x55000000);
-        rounded(cr, x + 6, y + 20 + i * 9, w * 0.24 - 16, 4, 2);
+        theme_cairo(cr, theme_alpha(p->soft, 0.45));
+        rounded(cr, 9, 23 + i * 10, side - 20, 4, 2);
         cairo_fill(cr);
     }
-    /* dois cartões e uma barra de destaque */
-    double cx = x + w * 0.24 + 6, cw = w - (cx - x) - 6;
-    guint32 card = p->dark ? (p->surface | 0xFF000000) : 0xFFFFFFFF;
-    theme_cairo(cr, card);
-    rounded(cr, cx, y + 8, cw, h * 0.42, 6);
+    /* o valor gigante, um painel e os blocos de cor */
+    double cx = side + 9, cw = w - cx - 9;
+    theme_cairo(cr, p->text);
+    rounded(cr, cx, 11, cw * 0.5, 9, 4.5);
     cairo_fill(cr);
-    rounded(cr, cx, y + 12 + h * 0.42, cw * 0.55, h - h * 0.42 - 20, 6);
-    cairo_fill(cr);
-    rounded(cr, cx + cw * 0.55 + 4, y + 12 + h * 0.42, cw * 0.45 - 4, h - h * 0.42 - 20, 6);
+    theme_cairo(cr, p->surface);
+    rounded(cr, cx, 28, cw, h * 0.26, 7);
     cairo_fill(cr);
     theme_cairo(cr, p->accent);
-    rounded(cr, cx + 6, y + 16, cw * 0.45, 6, 3);
+    rounded(cr, cx + 7, 35, cw * 0.34, 5, 2.5);
     cairo_fill(cr);
-    theme_cairo(cr, p->green);
-    rounded(cr, cx + 6, y + 28, cw * 0.3, 4, 2);
-    cairo_fill(cr);
-    theme_cairo(cr, p->red);
-    rounded(cr, cx + 6 + cw * 0.34, y + 28, cw * 0.2, 4, 2);
-    cairo_fill(cr);
+    double ty = 28 + h * 0.26 + 6, th = h - ty - 9, tw = (cw - 10) / 3;
+    const guint32 tones[3] = {p->w_card, p->w_blue, p->w_goal};
+    for (int i = 0; i < 3 && th > 4; i++) {
+        theme_cairo(cr, tones[i]);
+        rounded(cr, cx + i * (tw + 5), ty, tw, th, MIN(7, th / 2));
+        cairo_fill(cr);
+    }
     cairo_restore(cr);
 }
 
@@ -307,21 +286,21 @@ static void draw_preview(GtkDrawingArea *a, cairo_t *cr, int w, int h, gpointer 
         cairo_save(cr);
         cairo_rectangle(cr, 0, 0, w / 2.0, h);
         cairo_clip(cr);
-        paint_window(cr, theme_palette_for(THEME_LIGHT, FALSE), 0, 0, w, h);
+        paint_window(cr, theme_palette_for(THEME_LIGHT, FALSE), w, h);
         cairo_restore(cr);
         cairo_save(cr);
         cairo_rectangle(cr, w / 2.0, 0, w / 2.0, h);
         cairo_clip(cr);
-        paint_window(cr, theme_palette_for(THEME_OLED, TRUE), 0, 0, w, h);
+        paint_window(cr, theme_palette_for(THEME_OLED, TRUE), w, h);
         cairo_restore(cr);
         return;
     }
-    paint_window(cr, theme_palette_for(t, FALSE), 0, 0, w, h);
+    paint_window(cr, theme_palette_for(t, FALSE), w, h);
 }
 
 GtkWidget *theme_preview_new(ThemeId t) {
     GtkWidget *da = gtk_drawing_area_new();
-    gtk_widget_set_size_request(da, 120, 72);
+    gtk_widget_set_size_request(da, 110, 88);
     gtk_widget_set_hexpand(da, TRUE);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(da), draw_preview, GINT_TO_POINTER(t), NULL);
     gtk_accessible_update_state(GTK_ACCESSIBLE(da), GTK_ACCESSIBLE_STATE_HIDDEN, TRUE, -1);

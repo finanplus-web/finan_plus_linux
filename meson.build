@@ -47,7 +47,7 @@ core_dep = declare_dependency(link_with: core_lib, include_directories: include_
   dependencies: [glib, gio, json, sodium, secret, poppler, crypto, m])
 
 ui_src = files(
-  'src/main.c', 'src/ui/window.c', 'src/ui/theme.c', 'src/ui/widgets.c', 'src/ui/page_home.c',
+  'src/main.c', 'src/ui/window.c', 'src/ui/theme.c', 'src/ui/ground.c', 'src/ui/categories.c', 'src/ui/widgets.c', 'src/ui/page_home.c',
   'src/ui/page_moves.c', 'src/ui/page_money.c', 'src/ui/page_calendar.c', 'src/ui/simulator.c', 'src/ui/page_reports.c', 'src/ui/page_assist.c', 'src/ui/page_settings.c',
   'src/ui/editors.c', 'src/ui/lock.c', 'src/ui/data.c', 'src/ui/notify.c', 'src/ui/misc.c', 'src/ui/pdf.c',
   'src/ui/pdf_render.c', 'src/ui/shared_receipt.c', 'src/ui/billsheet.c', 'src/ui/charts.c')
@@ -87,7 +87,7 @@ test('armazenamento e PIN', test_store, env: ['FINAN_PLUS_NO_KEYRING=1'])
 test_bill = executable('test-bill', 'tests/test_bill.c', dependencies: [core_dep],
   c_args: ['-DFIXTURES="@0@"'.format(meson.current_source_dir() / 'tests/fixtures/faturas')])
 test('ler fatura ou boleto (casos do Android e da web)', test_bill, env: ['FINAN_PLUS_NO_KEYRING=1'])
-test_pdf = executable('test-pdf', 'tests/test_pdf.c', 'src/ui/pdf_render.c', 'src/ui/theme.c',
+test_pdf = executable('test-pdf', 'tests/test_pdf.c', 'src/ui/pdf_render.c', 'src/ui/theme.c', 'src/ui/ground.c', 'src/ui/categories.c',
   dependencies: [core_dep, gtk, adw])
 test('relatório em PDF', test_pdf)
 

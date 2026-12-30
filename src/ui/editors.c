@@ -9,6 +9,8 @@
 #include "core/shared.h"
 #include "shared_receipt.h"
 #include "core/assist.h"
+#include "ground.h"
+#include "theme.h"
 #include "widgets.h"
 #include "core/finance.h"
 #include <string.h>
@@ -18,7 +20,8 @@
 typedef struct {
     AdwDialog *dialog;
     GtkWidget *content;
-    GtkWidget *save;
+    GtkWidget *save, *cancel;
+    GtkWidget *ground; /* o fundo muda de cor com o assunto (despesa ou receita) */
     gboolean closing; /* já salvou: ignora cliques/Enter repetidos durante a animação de fechar */
     char *initial;    /* retrato dos campos ao abrir, para perguntar antes de descartar alterações */
 } Frame;
@@ -61,18 +64,18 @@ static void on_close_attempt(AdwDialog *d, Frame *f) {
 
 static void frame_close(Frame *f) { f->closing = TRUE; adw_dialog_close(f->dialog); }
 
-static Frame *frame_new(const char *title, const char *subtitle, const char *save_label) {
+static Frame *frame_new(const char *title, const char *subtitle, const char *save_label, Ground ground) {
     Frame *f = g_new0(Frame, 1);
     f->dialog = adw_dialog_new();
     adw_dialog_set_title(f->dialog, title);
     adw_dialog_set_content_width(f->dialog, 560);
     adw_dialog_set_follows_content_size(f->dialog, FALSE);
-    adw_dialog_set_content_height(f->dialog, 640);
     GtkWidget *tv = adw_toolbar_view_new();
     GtkWidget *hb = adw_header_bar_new();
     adw_header_bar_set_show_end_title_buttons(ADW_HEADER_BAR(hb), FALSE);
     adw_header_bar_set_show_start_title_buttons(ADW_HEADER_BAR(hb), FALSE);
-    GtkWidget *cancel = gtk_button_new_with_label("Cancelar");
+    GtkWidget *cancel = f->cancel = gtk_button_new_with_label("Cancelar");
+    gtk_widget_add_css_class(cancel, "fin-white");
     g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(adw_dialog_close), f->dialog);
     adw_header_bar_pack_start(ADW_HEADER_BAR(hb), cancel);
     f->save = gtk_button_new_with_label(save_label);
@@ -87,10 +90,16 @@ static Frame *frame_new(const char *title, const char *subtitle, const char *sav
     gtk_widget_set_margin_end(f->content, 18);
     gtk_widget_set_margin_top(f->content, 12);
     gtk_widget_set_margin_bottom(f->content, 18);
-    if (subtitle && *subtitle) w_add(f->content, w_label_wrap(subtitle, "fin-muted"));
+    if (subtitle && *subtitle) {
+        GtkWidget *sub = w_label_wrap(subtitle, "fin-sub");
+        gtk_label_set_xalign(GTK_LABEL(sub), 0.5f);
+        gtk_label_set_justify(GTK_LABEL(sub), GTK_JUSTIFY_CENTER);
+        w_add(f->content, sub);
+    }
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), f->content);
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), sw);
-    adw_dialog_set_child(f->dialog, tv);
+    f->ground = fin_ground_new(tv, GROUND_SHEET, ground);
+    adw_dialog_set_child(f->dialog, f->ground);
     adw_dialog_set_default_widget(f->dialog, f->save);
     g_object_set_data_full(G_OBJECT(f->dialog), "frame", f, (GDestroyNotify)frame_free);
     adw_dialog_set_can_close(f->dialog, FALSE);
@@ -111,12 +120,71 @@ static GtkWidget *group(GtkWidget *content, const char *title) {
     return g;
 }
 
+/* revelador que não ocupa espaço nenhum enquanto está fechado */
+static void rev_done(GObject *o, GParamSpec *p, gpointer u) {
+    (void)p; (void)u;
+    GtkRevealer *r = GTK_REVEALER(o);
+    gtk_widget_set_visible(GTK_WIDGET(r), gtk_revealer_get_reveal_child(r) || gtk_revealer_get_child_revealed(r));
+}
+static GtkWidget *rev_new(void) {
+    GtkWidget *r = gtk_revealer_new();
+    gtk_widget_set_visible(r, FALSE);
+    g_signal_connect(r, "notify::reveal-child", G_CALLBACK(rev_done), NULL);
+    g_signal_connect(r, "notify::child-revealed", G_CALLBACK(rev_done), NULL);
+    return r;
+}
+
+/* dois grupos lado a lado, da mesma largura (só um visível ocupa a linha toda) */
+static GtkWidget *side_by_side(GtkWidget *content) {
+    GtkWidget *b = w_box(APP->layout == LAYOUT_NARROW ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL, 10);
+    if (APP->layout != LAYOUT_NARROW) gtk_box_set_homogeneous(GTK_BOX(b), TRUE);
+    w_add(content, b);
+    return b;
+}
+
+/* o campo de valor cresce com o texto, para "R$ 86,40" ficar centralizado */
+static void money_width(GtkEditable *e, gpointer u) {
+    (void)u;
+    int n = (int)g_utf8_strlen(gtk_editable_get_text(e), -1);
+    gtk_editable_set_width_chars(e, CLAMP(n, 4, 14));
+    gtk_widget_remove_css_class(GTK_WIDGET(e), "error");
+}
+
+/* O valor gigante do formulário: rótulo em cima e "R$" ao lado do campo. Devolve o campo; o rótulo sai em [label]. */
+static GtkWidget *money_field(GtkWidget *content, const char *label, const char *text, GtkWidget **label_out) {
+    GtkWidget *b = w_vbox(0);
+    gtk_widget_set_halign(b, GTK_ALIGN_CENTER);
+    GtkWidget *l = w_label(label, "fin-sub");
+    gtk_label_set_xalign(GTK_LABEL(l), 0.5f);
+    w_add(b, l);
+    GtkWidget *line = w_hbox(8);
+    gtk_widget_add_css_class(line, "fin-value-line");
+    gtk_widget_set_halign(line, GTK_ALIGN_CENTER);
+    GtkWidget *p = w_label("R$", "fin-value-prefix");
+    gtk_widget_set_valign(p, GTK_ALIGN_CENTER);
+    w_add(line, p);
+    GtkWidget *e = gtk_entry_new();
+    gtk_widget_add_css_class(e, "fin-value-entry");
+    gtk_entry_set_max_length(GTK_ENTRY(e), 20);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(e), "0,00");
+    gtk_entry_set_input_purpose(GTK_ENTRY(e), GTK_INPUT_PURPOSE_NUMBER);
+    gtk_entry_set_activates_default(GTK_ENTRY(e), TRUE);
+    gtk_editable_set_text(GTK_EDITABLE(e), text ? text : "");
+    money_width(GTK_EDITABLE(e), NULL);
+    g_signal_connect(e, "changed", G_CALLBACK(money_width), NULL);
+    gtk_accessible_update_relation(GTK_ACCESSIBLE(e), GTK_ACCESSIBLE_RELATION_LABELLED_BY, l, NULL, -1);
+    w_add(line, e);
+    w_add(b, line);
+    w_add(content, b);
+    if (label_out) *label_out = l;
+    return e;
+}
+
 static void gadd(GtkWidget *g, GtkWidget *row) { adw_preferences_group_add(ADW_PREFERENCES_GROUP(g), row); }
 
 static GtkWidget *delete_button(Frame *f, const char *label) {
     GtkWidget *b = gtk_button_new_with_label(label);
     gtk_widget_add_css_class(b, "destructive-action");
-    gtk_widget_add_css_class(b, "pill");
     gtk_widget_set_halign(b, GTK_ALIGN_CENTER);
     gtk_widget_set_margin_top(b, 6);
     w_add(f->content, b);
@@ -213,9 +281,11 @@ typedef struct {
     Ym inv_pick, inv_init;    /* escolhida agora e ao abrir; YM_NONE = automática */
     Ym inv_opts[4];
     int inv_n;
+    GtkWidget *value_label;
+    GtkWidget *quick[5], *quick_names[5], *quick_all, *cat_rev; /* categorias mais usadas, com o ícone; "Todas" abre a lista */
     GtkWidget *hint, *hint_title, *hint_src, *hint_why_box;
     GtkWidget *bill; /* atalho "Ler fatura ou boleto" (só despesa nova) */
-    GtkWidget *subtitle, *more_btn, *more; /* "Mais opções" (1.6.0): conta, situação, parcelas e repetição */
+    GtkWidget *more_btn, *more; /* "Mais opções": fatura, estorno, anotação e parcelas */
     gboolean paid_touched;                  /* a pessoa escolheu a situação: trocar a data não muda mais */
     gboolean is_new;
     gboolean allow_card; /* cartões ocultos em Recursos do app: só ao editar uma compra que já é no cartão */
@@ -237,47 +307,33 @@ static gboolean tx_card_mode(TxEd *e) {
     return e->allow_card && e->kind == KIND_EXPENSE && APP->state->cards->len && !e->payment && row_combo_get(e->method) == 1;
 }
 
-/* situação: 0 = já paga/recebida, 1 = a pagar/receber (rótulos conforme o tipo).
- * Só troca a lista de opções quando os rótulos mudam (receita <-> despesa). Esta função também roda
- * dentro do "notify::selected" do próprio campo, enquanto a lista aberta ainda trata o clique: trocar
- * o modelo nessa hora destrói o item clicado e fechava o app ao escolher "Já recebida", "A receber" etc. */
-static void tx_set_paid_items(TxEd *e, gboolean paid) {
-    const char *done = e->kind == KIND_INCOME ? "Já recebida" : "Já paga";
-    const char *todo = e->kind == KIND_INCOME ? "A receber" : "A pagar";
-    GListModel *m = adw_combo_row_get_model(ADW_COMBO_ROW(e->paid));
-    gboolean same = m && GTK_IS_STRING_LIST(m) && g_list_model_get_n_items(m) == 2 &&
-                    g_strcmp0(gtk_string_list_get_string(GTK_STRING_LIST(m), 0), done) == 0 &&
-                    g_strcmp0(gtk_string_list_get_string(GTK_STRING_LIST(m), 1), todo) == 0;
-    g_signal_handlers_block_matched(e->paid, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, e);
-    if (!same) {
-        g_autoptr(GPtrArray) n = g_ptr_array_new();
-        g_ptr_array_add(n, (gpointer)done);
-        g_ptr_array_add(n, (gpointer)todo);
-        combo_set_items(e->paid, n, paid ? done : todo);
-    } else if (adw_combo_row_get_selected(ADW_COMBO_ROW(e->paid)) != (paid ? 0u : 1u)) {
-        adw_combo_row_set_selected(ADW_COMBO_ROW(e->paid), paid ? 0 : 1);
-    }
-    g_signal_handlers_unblock_matched(e->paid, G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, e);
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->paid), e->kind == KIND_INCOME ? "Situação da receita" : "Situação da despesa");
+/* situação: ligado = já paga/recebida (os textos seguem o tipo do lançamento) */
+static void on_paid_changed(GObject *o, GParamSpec *p, TxEd *e);
+static void tx_set_paid(TxEd *e, gboolean paid) {
+    g_signal_handlers_block_by_func(e->paid, on_paid_changed, e);
+    adw_switch_row_set_active(ADW_SWITCH_ROW(e->paid), paid);
+    g_signal_handlers_unblock_by_func(e->paid, on_paid_changed, e);
+    gboolean inc = e->kind == KIND_INCOME;
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->paid), inc ? "Já recebida" : "Já paga");
     adw_action_row_set_subtitle(ADW_ACTION_ROW(e->paid), paid ? "O valor será considerado no saldo realizado da conta."
-                                                             : "O valor ficará pendente até ser recebido ou pago.");
+                                                         : inc ? "A receber: fica pendente até ser recebida." : "A pagar: fica pendente até ser paga.");
 }
 
 /* título do campo de valor com o valor como o app entendeu ("1.500" = R$ 1.500,00; "1.50" = R$ 1,50) */
 static void tx_value_title(TxEd *e) {
-    const char *base = e->kind == KIND_INCOME ? "Valor da receita (R$)" : "Valor da despesa (R$)";
+    const char *base = e->kind == KIND_INCOME ? "Valor da receita" : "Valor da despesa";
     const char *txt = gtk_editable_get_text(GTK_EDITABLE(e->value));
     Cents c = 0;
-    if (txt && *txt && money_parse(txt, &c) && c > 0) {
-        char b[32];
+    char b[32];
+    /* "1500" ou "59,9": mostra como ficou lido; já no formato certo, o próprio campo basta */
+    if (txt && *txt && money_parse(txt, &c) && c > 0 && !g_str_has_suffix(money_format(c, b), txt)) {
         g_autofree char *t = g_strdup_printf("%s · %s", base, money_format(c, b));
-        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->value), t);
-    } else adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->value), base);
+        gtk_label_set_text(GTK_LABEL(e->value_label), t);
+    } else gtk_label_set_text(GTK_LABEL(e->value_label), base);
 }
 
 static void on_value_changed(GtkEditable *ed, TxEd *e) {
     (void)ed;
-    gtk_widget_remove_css_class(e->value, "error");
     tx_value_title(e);
 }
 
@@ -285,8 +341,8 @@ static void tx_update_titles(TxEd *e) {
     const char *title = e->payment ? "Pagamento de fatura"
                         : e->kind == KIND_INCOME ? (e->is_new ? "Nova receita" : "Editar receita") : (e->is_new ? "Nova despesa" : "Editar despesa");
     adw_dialog_set_title(e->f->dialog, title);
-    gtk_button_set_label(GTK_BUTTON(e->f->save), e->payment ? "Registrar pagamento" : e->kind == KIND_INCOME ? "Salvar receita" : "Salvar despesa");
-    if (e->subtitle) gtk_label_set_text(GTK_LABEL(e->subtitle), e->kind == KIND_INCOME ? "Registre uma entrada de dinheiro" : "Registre uma saída de dinheiro");
+    gtk_button_set_label(GTK_BUTTON(e->f->save), e->payment ? "Registrar" : "Salvar");
+    fin_ground_set(e->f->ground, e->payment ? GROUND_CARD : e->kind == KIND_INCOME ? GROUND_GREEN : GROUND_RED);
     tx_value_title(e);
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->account), e->payment ? "Pago com a conta" : e->kind == KIND_INCOME ? "Conta de destino" : "Conta");
 }
@@ -353,14 +409,17 @@ static void tx_update_visibility(TxEd *e) {
     gboolean can_card = e->allow_card && e->kind == KIND_EXPENSE && APP->state->cards->len && !e->payment;
     gboolean card = tx_card_mode(e);
     gtk_widget_set_visible(e->method, can_card);
+    gtk_widget_set_visible(gtk_widget_get_ancestor(e->method, ADW_TYPE_PREFERENCES_GROUP), can_card);
     gtk_widget_set_visible(e->card, card);
     gtk_widget_set_visible(e->account, !card);
     /* estorno: só despesa no cartão, sem parcelas */
     if (e->refund) gtk_widget_set_visible(e->refund, card && (!e->reps || adw_spin_row_get_value(ADW_SPIN_ROW(e->reps)) <= 1));
     if (e->paid) {
+        /* compra no cartão não tem situação: quem é paga é a fatura */
+        gtk_widget_set_visible(e->paid, !card);
         GtkWidget *grp = gtk_widget_get_ancestor(e->paid, ADW_TYPE_PREFERENCES_GROUP);
-        gtk_widget_set_visible(grp ? grp : e->paid, !card && !e->payment);
-        tx_set_paid_items(e, row_combo_get(e->paid) == 0);
+        gtk_widget_set_visible(grp, !card || (e->recurring && gtk_widget_get_visible(e->recurring)));
+        tx_set_paid(e, row_switch_get(e->paid));
     }
     tx_update_titles(e);
     if (e->mode) gtk_widget_set_visible(e->mode, adw_spin_row_get_value(ADW_SPIN_ROW(e->reps)) > 1);
@@ -449,7 +508,78 @@ static void use_hint(GtkButton *b, TxEd *e) {
     tx_hint_update(e);
 }
 
-static void on_cat_changed(GObject *o, GParamSpec *p, TxEd *e) { (void)o; (void)p; tx_hint_update(e); }
+/* ---- categorias mais usadas, em bolinhas */
+
+typedef struct { const char *name; int uses; int order; } CatUse;
+static gint cmp_cat_use(gconstpointer a, gconstpointer b) {
+    const CatUse *x = a, *y = b;
+    return x->uses != y->uses ? y->uses - x->uses : x->order - y->order;
+}
+
+static void quick_mark(TxEd *e) {
+    const char *cur = combo_name(e->cat);
+    for (int i = 0; i < 5; i++) {
+        const char *n = g_object_get_data(G_OBJECT(e->quick[i]), "name");
+        gboolean on = n && strcmp(n, cur) == 0;
+        if (on) gtk_widget_add_css_class(e->quick[i], "on");
+        else gtk_widget_remove_css_class(e->quick[i], "on");
+        gtk_accessible_update_state(GTK_ACCESSIBLE(e->quick[i]), GTK_ACCESSIBLE_STATE_CHECKED, on ? GTK_ACCESSIBLE_TRISTATE_TRUE : GTK_ACCESSIBLE_TRISTATE_FALSE, -1);
+    }
+}
+
+static GtkWidget *quick_face(GtkWidget *glyph, const char *name) {
+    GtkWidget *b = w_vbox(6);
+    gtk_widget_set_halign(glyph, GTK_ALIGN_CENTER);
+    w_add(b, glyph);
+    GtkWidget *l = w_label(name, "caption");
+    gtk_label_set_xalign(GTK_LABEL(l), 0.5f);
+    w_add(b, l);
+    return b;
+}
+
+/* as cinco do tipo mais usadas nos últimos 120 dias; a escolhida entra no lugar da última, se não estiver entre elas */
+static void quick_fill(TxEd *e) {
+    if (!e->quick[0]) return;
+    const char *cur = combo_name(e->cat);
+    for (int i = 0; i < 5; i++) if (g_strcmp0(g_object_get_data(G_OBJECT(e->quick[i]), "name"), cur) == 0) { quick_mark(e); return; }
+    const GPtrArray *cats = APP->state->cats[e->kind];
+    g_autoptr(GArray) use = g_array_new(FALSE, TRUE, sizeof(CatUse));
+    for (guint i = 0; i < cats->len; i++) {
+        CatUse u = {cats->pdata[i], 0, (int)i};
+        for (guint j = 0; j < APP->state->txs->len; j++) {
+            const Tx *t = APP->state->txs->pdata[j];
+            if (t->kind == e->kind && t->date >= APP->today - 120 && t->date <= APP->today && strcmp(t->category, u.name) == 0) u.uses++;
+        }
+        g_array_append_val(use, u);
+    }
+    g_array_sort(use, cmp_cat_use);
+    gboolean in = FALSE;
+    for (guint i = 0; i < MIN(use->len, 5u); i++) if (strcmp(g_array_index(use, CatUse, i).name, cur) == 0) in = TRUE;
+    for (guint i = 0; i < 5; i++) {
+        const char *n = i < use->len ? g_array_index(use, CatUse, i).name : NULL;
+        if (!in && *cur && i == MIN(use->len, 5u) - 1) n = cur;
+        gtk_widget_set_visible(e->quick[i], n != NULL);
+        g_object_set_data_full(G_OBJECT(e->quick[i]), "name", g_strdup(n), g_free);
+        if (n) gtk_button_set_child(GTK_BUTTON(e->quick[i]), quick_face(w_category_glyph(n), n));
+    }
+    quick_mark(e);
+}
+
+static void quick_pick(GtkButton *b, TxEd *e) {
+    g_autofree char *n = g_strdup(g_object_get_data(G_OBJECT(b), "name"));
+    if (!n) return;
+    g_autoptr(GPtrArray) names = cats_with(e->kind, n);
+    combo_set_items(e->cat, names, n);
+}
+
+static void quick_all(GtkButton *b, TxEd *e) {
+    gboolean open = !gtk_revealer_get_reveal_child(GTK_REVEALER(e->cat_rev));
+    gtk_revealer_set_reveal_child(GTK_REVEALER(e->cat_rev), open);
+    gtk_accessible_update_state(GTK_ACCESSIBLE(b), GTK_ACCESSIBLE_STATE_EXPANDED, open, -1);
+    if (open) gtk_widget_grab_focus(e->cat);
+}
+
+static void on_cat_changed(GObject *o, GParamSpec *p, TxEd *e) { (void)o; (void)p; quick_fill(e); tx_hint_update(e); }
 
 static void tx_save(GtkButton *b, TxEd *e) {
     (void)b;
@@ -463,7 +593,7 @@ static void tx_save(GtkButton *b, TxEd *e) {
         .value = row_text(e->value),
         .category = combo_name(e->cat),
         .date = date,
-        .paid = e->paid ? row_combo_get(e->paid) == 0 : TRUE,
+        .paid = e->paid ? row_switch_get(e->paid) : TRUE,
         .account_id = account_at(row_combo_get(e->account)),
         .card_id = card ? card_at(row_combo_get(e->card)) : "",
         .reps = e->reps ? (int)adw_spin_row_get_value(ADW_SPIN_ROW(e->reps)) : 1,
@@ -517,7 +647,7 @@ static void tx_set_more(TxEd *e, gboolean open) {
     gtk_revealer_set_reveal_child(GTK_REVEALER(e->more), open);
     GtkWidget *c = adw_button_content_new();
     adw_button_content_set_label(ADW_BUTTON_CONTENT(c), open ? "Menos opções" : "Mais opções");
-    g_autofree char *ic = icon_name("expand-more");
+    g_autofree char *ic = icon_name("tune");
     adw_button_content_set_icon_name(ADW_BUTTON_CONTENT(c), ic);
     gtk_button_set_child(GTK_BUTTON(e->more_btn), c);
     gtk_accessible_update_state(GTK_ACCESSIBLE(e->more_btn), GTK_ACCESSIBLE_STATE_EXPANDED, open, -1);
@@ -528,7 +658,7 @@ static void on_more(GtkButton *b, TxEd *e) { (void)b; tx_set_more(e, !gtk_reveal
 static void on_paid_changed(GObject *o, GParamSpec *p, TxEd *e) {
     (void)o; (void)p;
     e->paid_touched = TRUE;
-    tx_set_paid_items(e, row_combo_get(e->paid) == 0);
+    tx_set_paid(e, row_switch_get(e->paid));
 }
 
 /* lançamento novo: trocar a data acompanha a situação (hoje = realizado) até a pessoa escolher por conta própria */
@@ -538,7 +668,7 @@ static void on_date_changed(GtkEditable *ed, TxEd *e) {
     tx_inv_refresh(e);
     Day d;
     if (!e->is_new || e->paid_touched || !e->paid || !row_date_get(e->date, &d) || d == DAY_NONE) return;
-    tx_set_paid_items(e, ops_default_paid(d, APP->today));
+    tx_set_paid(e, ops_default_paid(d, APP->today));
 }
 
 void editor_tx(Kind kind, const char *id) { editor_tx_on(kind, id ? DAY_NONE : APP->today, id); }
@@ -566,23 +696,19 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     e->kind = tx ? tx->kind : kind;
     e->is_new = tx == NULL;
     e->allow_card = feature_visible(s, FEATURE_CARDS) || (tx && tx_is_card(tx));
-    Frame *f = frame_new(tx ? "Editar lançamento" : "Novo lançamento", "", "Salvar");
+    Frame *f = frame_new(tx ? "Editar lançamento" : "Novo lançamento", e->payment ? "Este pagamento abate o valor da fatura e da conta, sem registrar uma nova despesa." : NULL,
+                         "Salvar", e->payment ? GROUND_CARD : e->kind == KIND_INCOME ? GROUND_GREEN : GROUND_RED);
     e->f = f;
     g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)tx_ed_free);
 
-    if (e->payment) {
-        w_add(f->content, w_label_wrap("Este pagamento abate o valor da fatura e da conta, sem registrar uma nova despesa.", "fin-muted"));
-    } else {
-        e->subtitle = w_label_wrap("", "fin-muted");
-        w_add(f->content, e->subtitle);
-        GtkWidget *seg = w_hbox(0);
-        gtk_widget_add_css_class(seg, "linked");
-        gtk_widget_set_halign(seg, GTK_ALIGN_FILL);
+    if (!e->payment) {
+        GtkWidget *seg = w_hbox(2);
+        gtk_widget_add_css_class(seg, "fin-segment");
+        gtk_widget_set_halign(seg, GTK_ALIGN_CENTER);
+        gtk_accessible_update_property(GTK_ACCESSIBLE(seg), GTK_ACCESSIBLE_PROPERTY_LABEL, "Tipo do lançamento", -1);
         e->seg_exp = gtk_toggle_button_new_with_label("Despesa");
         e->seg_inc = gtk_toggle_button_new_with_label("Receita");
         gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(e->seg_inc), GTK_TOGGLE_BUTTON(e->seg_exp));
-        gtk_widget_set_hexpand(e->seg_exp, TRUE);
-        gtk_widget_set_hexpand(e->seg_inc, TRUE);
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(e->kind == KIND_INCOME ? e->seg_inc : e->seg_exp), TRUE);
         g_signal_connect(e->seg_exp, "toggled", G_CALLBACK(on_seg), e);
         g_signal_connect(e->seg_inc, "toggled", G_CALLBACK(on_seg), e);
@@ -591,38 +717,50 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
         w_add(f->content, seg);
     }
 
-    if (!tx && !e->payment) {
-        /* atalho: preencher a partir de uma fatura em PDF, linha digitável do boleto ou Pix copia e cola (FATURAS.md) */
-        e->bill = w_button("Ler fatura ou boleto", "receipt-long", "pill", tx_open_bill, e, NULL);
-        w_add(f->content, e->bill);
-    }
-
-    /* valor em destaque */
-    GtkWidget *gv = group(f->content, NULL);
+    /* valor gigante */
     char vb[32];
     /* estorno é gravado negativo, mas digitado positivo */
-    e->value = row_entry("Valor (R$)", tx ? money_input(tx_is_refund(tx) ? -tx->value : tx->value, vb) : "", 20);
-    gtk_widget_add_css_class(e->value, "fin-value-row");
+    e->value = money_field(f->content, "Valor", tx ? money_input(tx_is_refund(tx) ? -tx->value : tx->value, vb) : "", &e->value_label);
     gtk_widget_set_tooltip_text(e->value, "Ex.: 59,90 ou 1.500,00");
-    gadd(gv, e->value);
+
+    /* categoria: as mais usadas em bolinhas; "Todas" abre a lista com busca e "Nova categoria" */
+    GtkWidget *cc = w_card(NULL);
+    w_add(cc, w_card_head("Categoria", NULL));
+    if (!e->payment) {
+        GtkWidget *q = w_hbox(4);
+        gtk_box_set_homogeneous(GTK_BOX(q), TRUE);
+        for (int i = 0; i < 5; i++) {
+            e->quick[i] = g_object_new(GTK_TYPE_BUTTON, "accessible-role", GTK_ACCESSIBLE_ROLE_RADIO, NULL);
+            gtk_widget_add_css_class(e->quick[i], "fin-cat-pick");
+            g_signal_connect(e->quick[i], "clicked", G_CALLBACK(quick_pick), e);
+            w_add(q, e->quick[i]);
+        }
+        e->quick_all = gtk_button_new();
+        gtk_widget_add_css_class(e->quick_all, "fin-cat-pick");
+        gtk_button_set_child(GTK_BUTTON(e->quick_all), quick_face(w_icon_tile("more-horiz", "gray", FALSE), "Todas"));
+        gtk_widget_set_tooltip_text(e->quick_all, "Ver todas as categorias ou criar uma");
+        g_signal_connect(e->quick_all, "clicked", G_CALLBACK(quick_all), e);
+        w_add(q, e->quick_all);
+        w_add(cc, q);
+    }
+    w_add(f->content, cc);
 
     /* sugestão de categoria do assistente */
     if (!e->payment) {
-        e->hint = gtk_revealer_new();
+        e->hint = rev_new();
         GtkWidget *hb = w_vbox(2);
         gtk_widget_add_css_class(hb, "fin-hint");
         GtkWidget *top = w_hbox(8);
         w_add(top, w_icon("auto-awesome", 16));
         GtkWidget *tt = w_vbox(0);
         gtk_widget_set_hexpand(tt, TRUE);
-        e->hint_title = w_label("", "heading");
+        e->hint_title = w_label("", "fin-strong");
         e->hint_src = w_label("", "fin-muted caption");
         w_add(tt, e->hint_title);
         w_add(tt, e->hint_src);
         w_add(top, tt);
         GtkWidget *use = gtk_button_new_with_label("Usar");
-        gtk_widget_add_css_class(use, "fin-pill");
-        gtk_widget_add_css_class(use, "selected");
+        gtk_widget_add_css_class(use, "fin-ink");
         gtk_widget_set_valign(use, GTK_ALIGN_CENTER);
         g_signal_connect(use, "clicked", G_CALLBACK(use_hint), e);
         w_add(top, use);
@@ -630,11 +768,17 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
         e->hint_why_box = w_vbox(0);
         w_add(hb, e->hint_why_box);
         gtk_revealer_set_child(GTK_REVEALER(e->hint), hb);
-        w_add(f->content, e->hint);
+        w_add(cc, e->hint);
     }
 
     /* categoria, data e descrição (opcional) */
-    GtkWidget *gm = group(f->content, NULL);
+    GtkWidget *gm = adw_preferences_group_new();
+    if (e->payment) w_add(cc, gm);
+    else {
+        e->cat_rev = rev_new();
+        gtk_revealer_set_child(GTK_REVEALER(e->cat_rev), gm);
+        w_add(cc, e->cat_rev);
+    }
     g_autoptr(GPtrArray) cats = cats_with(e->kind, tx ? tx->category : NULL);
     e->cat = combo_of("Categoria", cats, tx ? tx->category : preset_category ? preset_category : app_first_category(s, e->kind));
     adw_combo_row_set_expression(ADW_COMBO_ROW(e->cat), gtk_property_expression_new(GTK_TYPE_STRING_OBJECT, NULL, "string"));
@@ -647,33 +791,59 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
         gtk_widget_set_tooltip_text(e->new_cat, "Digite o nome e confirme: a categoria é criada no tipo escolhido acima e já fica selecionada");
         g_signal_connect(e->new_cat, "apply", G_CALLBACK(on_new_cat), e);
         gadd(gm, e->new_cat);
+        quick_fill(e);
     }
+    GtkWidget *pair = side_by_side(f->content);
     e->date = row_date("Data", tx ? tx->date : on, FALSE);
-    gadd(gm, e->date);
+    gadd(group(pair, NULL), e->date);
     e->desc = row_entry("Descrição (opcional)", tx ? tx->desc : "", 200);
     gtk_widget_set_tooltip_text(e->desc, "Ex.: Mercado. Em branco, o lançamento usa o nome da categoria.");
-    gadd(gm, e->desc);
+    gadd(group(pair, NULL), e->desc);
 
-    /* "Mais opções": conta ou cartão, situação, parcelas e repetição (aberto ao editar) */
+    /* de onde sai (ou para onde vai) o dinheiro */
+    pair = side_by_side(f->content);
+    const char *methods[2] = {"Conta / dinheiro", "Cartão de crédito"};
+    e->method = row_combo("Forma de pagamento", methods, 2, tx && tx_is_card(tx) ? 1 : 0);
+    gadd(group(pair, NULL), e->method);
+    GtkWidget *ga = group(pair, NULL);
+    g_autoptr(GPtrArray) cn = card_names();
+    e->card = row_combo("Cartão", (const char *const *)cn->pdata, (int)cn->len, tx && tx_is_card(tx) ? index_of_card(tx->card_id) : 0);
+    gadd(ga, e->card);
+    g_autoptr(GPtrArray) an = account_names();
+    e->account = row_combo("Conta", (const char *const *)an->pdata, (int)an->len, tx ? index_of_account(tx->account_id) : 0);
+    gadd(ga, e->account);
+    if (!e->payment) {
+        /* novo: só vem como realizado se a data for hoje (Android 1.6.0) */
+        GtkWidget *gs = group(f->content, NULL);
+        gboolean paid0 = tx ? tx->paid : ops_default_paid(on, APP->today);
+        e->paid = row_switch("Já paga", "", paid0);
+        gadd(gs, e->paid);
+        g_signal_connect(e->paid, "notify::active", G_CALLBACK(on_paid_changed), e);
+        if (!tx) {
+            e->recurring = row_switch("Repetir mensalmente", "Cria uma recorrência a partir desta data", FALSE);
+            gadd(gs, e->recurring);
+            gtk_widget_set_visible(e->recurring, feature_visible(s, FEATURE_RECURRING));
+        }
+    }
+
+    /* "Mais opções": fatura, estorno, anotação e parcelas (aberto ao editar) */
+    GtkWidget *pills = w_hbox(8);
+    gtk_widget_set_halign(pills, GTK_ALIGN_CENTER);
     e->more_btn = gtk_button_new();
-    gtk_widget_add_css_class(e->more_btn, "flat");
-    gtk_widget_set_halign(e->more_btn, GTK_ALIGN_START);
-    w_add(f->content, e->more_btn);
-    e->more = gtk_revealer_new();
+    gtk_widget_add_css_class(e->more_btn, "fin-white");
+    w_add(pills, e->more_btn);
+    if (!tx && !e->payment) {
+        /* atalho: preencher a partir de uma fatura em PDF, linha digitável do boleto ou Pix copia e cola (FATURAS.md) */
+        e->bill = w_button("Ler fatura ou boleto", "receipt-long", "fin-white", tx_open_bill, e, NULL);
+        w_add(pills, e->bill);
+    }
+    w_add(f->content, pills);
+    e->more = rev_new();
     GtkWidget *mb = w_vbox(14);
     gtk_revealer_set_child(GTK_REVEALER(e->more), mb);
     w_add(f->content, e->more);
 
-    GtkWidget *gd = group(mb, "Detalhes adicionais");
-    const char *methods[2] = {"Conta / dinheiro", "Cartão de crédito"};
-    e->method = row_combo("Forma de pagamento", methods, 2, tx && tx_is_card(tx) ? 1 : 0);
-    gadd(gd, e->method);
-    g_autoptr(GPtrArray) cn = card_names();
-    e->card = row_combo("Cartão", (const char *const *)cn->pdata, (int)cn->len, tx && tx_is_card(tx) ? index_of_card(tx->card_id) : 0);
-    gadd(gd, e->card);
-    g_autoptr(GPtrArray) an = account_names();
-    e->account = row_combo("Conta", (const char *const *)an->pdata, (int)an->len, tx ? index_of_account(tx->account_id) : 0);
-    gadd(gd, e->account);
+    GtkWidget *gd = group(mb, NULL);
     if (!e->payment && (!tx || tx_is_card(tx))) {
         e->refund = row_switch("Estorno (crédito na fatura)", "Valor devolvido pela loja: abate a fatura e o gasto da categoria",
                                tx && tx_is_refund(tx));
@@ -696,17 +866,8 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
         g_autofree char *note = g_strdup_printf("Data prevista original: %s. Ela será restaurada se o lançamento voltar a ficar pendente.", day_br(tx->scheduled_date, sd));
         adw_preferences_group_set_description(ADW_PREFERENCES_GROUP(gd), note);
     }
-    if (!e->payment) {
-        /* novo: só vem como realizado se a data for hoje (Android 1.6.0) */
-        GtkWidget *gs = group(mb, NULL);
-        const char *two[2] = {"Já paga", "A pagar"};
-        gboolean paid0 = tx ? tx->paid : ops_default_paid(on, APP->today);
-        e->paid = row_combo("Situação da despesa", two, 2, paid0 ? 0 : 1);
-        gadd(gs, e->paid);
-        g_signal_connect(e->paid, "notify::selected", G_CALLBACK(on_paid_changed), e);
-    }
     if (!tx) {
-        GtkWidget *g3 = group(mb, "Parcelamento e repetição");
+        GtkWidget *g3 = group(mb, "Parcelamento");
         e->reps = adw_spin_row_new_with_range(1, 60, 1);
         adw_preferences_row_set_title(ADW_PREFERENCES_ROW(e->reps), "Número de parcelas");
         adw_action_row_set_subtitle(ADW_ACTION_ROW(e->reps), "1 = à vista");
@@ -714,12 +875,10 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
         const char *modes[2] = {"O total da compra (divide entre as parcelas)", "O valor de cada parcela"};
         e->mode = row_combo("O valor informado é", modes, 2, 0);
         gadd(g3, e->mode);
-        e->recurring = row_switch("Repetir mensalmente", "Cria uma recorrência a partir desta data", FALSE);
-        gadd(g3, e->recurring);
-        gtk_widget_set_visible(e->recurring, feature_visible(s, FEATURE_RECURRING));
         g_signal_connect(e->reps, "notify::value", G_CALLBACK(on_tx_changed), e);
     }
-    tx_set_more(e, tx != NULL);
+    tx_set_more(e, tx != NULL && !e->payment);
+    if (e->payment) gtk_widget_set_visible(pills, FALSE);
     g_signal_connect(e->more_btn, "clicked", G_CALLBACK(on_more), e);
     g_signal_connect(e->date, "changed", G_CALLBACK(on_date_changed), e);
     g_signal_connect(e->method, "notify::selected", G_CALLBACK(on_tx_changed), e);
@@ -728,7 +887,7 @@ void editor_tx_on(Kind kind, Day on, const char *id) {
     g_signal_connect(e->cat, "notify::selected", G_CALLBACK(on_cat_changed), e);
     g_signal_connect(f->save, "clicked", G_CALLBACK(tx_save), e);
     g_signal_connect(e->desc, "entry-activated", G_CALLBACK(tx_save), e);
-    g_signal_connect(e->value, "entry-activated", G_CALLBACK(tx_save), e);
+    g_signal_connect(e->value, "activate", G_CALLBACK(tx_save), e);
     g_signal_connect(e->value, "changed", G_CALLBACK(on_value_changed), e);
     if (tx) g_signal_connect(delete_button(f, "Excluir lançamento"), "clicked", G_CALLBACK(tx_delete), e);
     tx_update_visibility(e);
@@ -773,11 +932,16 @@ void editor_goal_pre(const char *id, const char *pre_name, Cents pre_target, Cen
     Goal *g = id ? app_goal(APP->state, id) : NULL;
     GoalEd *e = g_new0(GoalEd, 1);
     e->id = g ? g_strdup(g->id) : NULL;
-    g_autofree char *saved = g ? money_fmt(g->saved) : NULL;
-    g_autofree char *sub = g ? g_strdup_printf("Guardado até agora: %s", saved) : g_strdup("Dê um nome e um valor ao seu objetivo.");
-    Frame *f = frame_new(g ? "Editar meta" : "Nova meta", sub, "Salvar");
+    Frame *f = frame_new(g ? "Editar meta" : "Nova meta", g ? NULL : "Dê um nome e um valor ao seu objetivo.", "Salvar", GROUND_GOAL);
     e->f = f;
     g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)goal_ed_free);
+    if (g) {
+        g_autofree char *saved = app_money(g->saved), *target = app_money(g->target);
+        double fr = g->target > 0 ? MIN(1.0, (double)g->saved / g->target) : 0;
+        g_autofree char *of = app_hidden() ? g_strdup_printf("de %s", target) : g_strdup_printf("de %s · %d%%", target, (int)(fr * 100 + 0.5));
+        w_add(f->content, w_giant("Guardado até agora", saved, of, 56, TRUE));
+        w_add(f->content, w_level(fr, "warn"));
+    }
     GtkWidget *gr = group(f->content, NULL);
     char b1[32], b2[32];
     e->name = row_entry("Nome", g ? g->name : pre_name ? pre_name : "", 60);
@@ -850,14 +1014,12 @@ void editor_transfer(const char *transfer_id) {
     TrEd *e = g_new0(TrEd, 1);
     e->id = edit ? g_strdup(transfer_id) : NULL;
     Frame *f = frame_new(edit ? "Editar transferência" : "Transferir entre contas",
-                         "Muda o saldo das duas contas, sem contar como receita nem despesa.", "Salvar");
+                         "Muda o saldo das duas contas, sem contar como receita nem despesa.", "Salvar", GROUND_BLUE);
     e->f = f;
     g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)tr_ed_free);
-    GtkWidget *gr = group(f->content, NULL);
     char vb[32];
-    e->value = row_entry("Valor (R$)", edit ? money_input(out->value, vb) : "", 20);
-    gtk_widget_add_css_class(e->value, "fin-value-row");
-    gadd(gr, e->value);
+    e->value = money_field(f->content, "Valor", edit ? money_input(out->value, vb) : "", NULL);
+    GtkWidget *gr = group(f->content, NULL);
     g_autoptr(GPtrArray) an = account_names();
     e->from = row_combo("Sai de", (const char *const *)an->pdata, (int)an->len, edit ? index_of_account(out->account_id) : 0);
     e->to = row_combo("Entra em", (const char *const *)an->pdata, (int)an->len, edit ? index_of_account(into->account_id) : 1);
@@ -870,7 +1032,7 @@ void editor_transfer(const char *transfer_id) {
     gadd(g2, e->date);
     gadd(g2, e->desc);
     g_signal_connect(f->save, "clicked", G_CALLBACK(tr_save), e);
-    g_signal_connect(e->value, "entry-activated", G_CALLBACK(tr_save), e);
+    g_signal_connect(e->value, "activate", G_CALLBACK(tr_save), e);
     if (edit) g_signal_connect(delete_button(f, "Excluir transferência"), "clicked", G_CALLBACK(tr_delete), e);
     frame_present(f, edit ? NULL : e->value);
 }
@@ -913,9 +1075,13 @@ void editor_account(const char *id) {
     Account *a = id ? app_account(APP->state, id) : NULL;
     AccEd *e = g_new0(AccEd, 1);
     e->id = a ? g_strdup(a->id) : NULL;
-    Frame *f = frame_new(a ? "Editar conta" : "Nova conta", "O saldo inicial entra no saldo atual.", "Salvar");
+    Frame *f = frame_new(a ? "Editar conta" : "Nova conta", a ? NULL : "O saldo inicial entra no saldo atual.", "Salvar", GROUND_BLUE);
     e->f = f;
     g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)acc_ed_free);
+    if (a) {
+        g_autofree char *bal = app_money(account_balance(APP->state, a));
+        w_add(f->content, w_giant("Saldo atual", bal, "O saldo inicial entra no saldo atual.", 56, TRUE));
+    }
     GtkWidget *g = group(f->content, NULL);
     char b1[32];
     e->name = row_entry("Nome", a ? a->name : "", 40);
@@ -931,6 +1097,7 @@ void editor_account(const char *id) {
 
 typedef struct {
     Frame *f; char *id; GtkWidget *name, *limit, *close, *due;
+    GtkWidget *edit_rev, *edit_btn; /* "Editar cartão" abre os campos e mostra "Salvar" */
     GtkWidget *inv_box; /* compras da fatura mostrada, com mover para a anterior ou a seguinte (FATURA-DA-COMPRA.md) */
     Ym inv_ym;
 } CardEd;
@@ -964,56 +1131,69 @@ static void card_inv_fill(CardEd *e) {
     Ym ym = e->inv_ym;
     char d1[11], d2[11];
     GtkWidget *nav = w_hbox(8);
-    GtkWidget *prev = w_button(NULL, "chevron-left", "circular flat", card_inv_prev, e, NULL);
+    GtkWidget *prev = w_button(NULL, "chevron-left", "fin-round", card_inv_prev, e, NULL);
     gtk_widget_set_tooltip_text(prev, "Fatura anterior");
     gtk_accessible_update_property(GTK_ACCESSIBLE(prev), GTK_ACCESSIBLE_PROPERTY_LABEL, "Fatura anterior", -1);
-    GtkWidget *next = w_button(NULL, "chevron-right", "circular flat", card_inv_next, e, NULL);
+    GtkWidget *next = w_button(NULL, "chevron-right", "fin-round", card_inv_next, e, NULL);
     gtk_widget_set_tooltip_text(next, "Próxima fatura");
     gtk_accessible_update_property(GTK_ACCESSIBLE(next), GTK_ACCESSIBLE_PROPERTY_LABEL, "Próxima fatura", -1);
-    g_autofree char *head = g_strdup_printf("Fatura de %s/%d · fecha %s · vence %s", BR_MONTHS_SHORT[ym_month(ym) - 1], ym_year(ym),
-                                            day_br(invoice_close(c, ym), d1), day_br(invoice_due(c, ym), d2));
-    GtkWidget *hl = w_label(head, "heading");
-    gtk_widget_set_hexpand(hl, TRUE);
-    gtk_label_set_wrap(GTK_LABEL(hl), TRUE);
+    g_autofree char *my = br_month_year(ym);
+    g_autofree char *head = g_strdup_printf("Fatura de %s", my);
+    g_autofree char *dates = g_strdup_printf("fecha %s · vence %s", day_br(invoice_close(c, ym), d1), day_br(invoice_due(c, ym), d2));
+    GtkWidget *mid = w_vbox(0);
+    gtk_widget_set_hexpand(mid, TRUE);
+    gtk_widget_set_valign(mid, GTK_ALIGN_CENTER);
+    GtkWidget *hl = w_label(head, "fin-title"), *dl = w_label(dates, "fin-muted caption");
+    gtk_label_set_xalign(GTK_LABEL(hl), 0.5f);
+    gtk_label_set_xalign(GTK_LABEL(dl), 0.5f);
+    w_add(mid, hl);
+    w_add(mid, dl);
     w_add(nav, prev);
-    w_add(nav, hl);
+    w_add(nav, mid);
     w_add(nav, next);
     w_add(e->inv_box, nav);
-    GtkWidget *list = gtk_list_box_new();
-    gtk_widget_add_css_class(list, "boxed-list");
-    gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
+    gboolean narrow = APP->layout == LAYOUT_NARROW;
     int n = 0;
     for (guint i = 0; i < APP->state->txs->len; i++) {
         Tx *t = APP->state->txs->pdata[i];
         if (t->kind != KIND_EXPENSE || strcmp(t->card_id, c->id) != 0 || tx_invoice_ym(c, t) != ym) continue;
-        n++;
-        GtkWidget *row = adw_action_row_new();
-        adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), FALSE);
-        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), t->desc);
-        g_autofree char *val = app_money(t->value);
-        g_autofree char *sub = g_strdup_printf("%s · %s · %s%s", day_br(t->date, d1), t->category, val,
-                                               t->invoice != YM_NONE ? " · fatura escolhida" : "");
-        adw_action_row_set_subtitle(ADW_ACTION_ROW(row), sub);
+        if (n++) w_add(e->inv_box, w_sep());
+        GtkWidget *item = w_vbox(6), *row = w_hbox(10);
+        w_add(row, w_category_glyph(t->category));
+        GtkWidget *tx = w_vbox(0);
+        gtk_widget_set_hexpand(tx, TRUE);
+        gtk_widget_set_valign(tx, GTK_ALIGN_CENTER);
+        w_add(tx, w_label(t->desc, "fin-item"));
+        g_autofree char *sub = g_strdup_printf("%s · %s%s", t->category, day_br(t->date, d1), t->invoice != YM_NONE ? " · fatura escolhida" : "");
+        w_add(tx, w_label(sub, "fin-muted caption"));
+        w_add(row, tx);
+        GtkWidget *mv = w_hbox(6);
+        gtk_widget_set_valign(mv, GTK_ALIGN_CENTER);
         for (int k = 0; k < 2; k++) {
             int by = k == 0 ? -1 : 1;
             Ym to = ym + by;
             InvMove *m = g_new0(InvMove, 1);
             m->e = e; m->tx_id = g_strdup(t->id); m->by = by;
-            g_autofree char *lbl = g_strdup_printf("%s %s/%d", by < 0 ? "‹" : "Para", BR_MONTHS_SHORT[ym_month(to) - 1], ym_year(to));
-            g_autofree char *full = by < 0 ? g_strdup_printf("Para %s/%d", BR_MONTHS_SHORT[ym_month(to) - 1], ym_year(to)) : g_strdup_printf("%s ›", lbl);
-            GtkWidget *b = w_button(full, NULL, "flat", card_inv_move, m, inv_move_free);
+            g_autofree char *lbl = g_strdup_printf("Para %s", BR_MONTHS_SHORT[ym_month(to) - 1]);
+            GtkWidget *b = w_button(lbl, by < 0 ? "chevron-left" : "chevron-right", "fin-pill fin-mini", card_inv_move, m, inv_move_free);
             g_autofree char *tip = g_strdup_printf("Mover %s para a fatura de %s/%d", t->desc, BR_MONTHS_SHORT[ym_month(to) - 1], ym_year(to));
             gtk_widget_set_tooltip_text(b, tip);
-            gtk_widget_set_valign(b, GTK_ALIGN_CENTER);
-            adw_action_row_add_suffix(ADW_ACTION_ROW(row), b);
+            gtk_accessible_update_property(GTK_ACCESSIBLE(b), GTK_ACCESSIBLE_PROPERTY_LABEL, tip, -1);
+            w_add(mv, b);
         }
-        gtk_list_box_append(GTK_LIST_BOX(list), row);
+        if (!narrow) w_add(row, mv);
+        g_autofree char *val = app_money(t->value < 0 ? -t->value : t->value);
+        g_autofree char *vs = g_strdup_printf("%s %s", t->value < 0 ? "+" : "−", val);
+        GtkWidget *vl = w_label(vs, t->value < 0 ? "fin-money fin-green" : "fin-money");
+        gtk_label_set_ellipsize(GTK_LABEL(vl), PANGO_ELLIPSIZE_NONE);
+        gtk_label_set_xalign(GTK_LABEL(vl), 1);
+        if (!narrow) gtk_widget_set_size_request(vl, 92, -1);
+        w_add(row, vl);
+        w_add(item, row);
+        if (narrow) w_add(item, mv);
+        w_add(e->inv_box, item);
     }
-    if (n) w_add(e->inv_box, list);
-    else w_add(e->inv_box, w_label_wrap("Nenhuma compra nesta fatura.", "fin-muted"));
-    w_add(e->inv_box, w_label_wrap("Se o banco colocou uma compra em outra fatura (fechou em outro dia, no meio do dia ou lançou com atraso), "
-                                   "mova para a anterior ou a seguinte. A data da compra não muda; numa compra parcelada, as parcelas "
-                                   "seguintes vão junto.", "fin-muted caption"));
+    if (!n) w_add(e->inv_box, w_label_wrap("Nenhuma compra nesta fatura.", "fin-muted"));
 }
 
 static void card_save(GtkButton *b, CardEd *e) {
@@ -1071,14 +1251,97 @@ static GtkWidget *day_spin(const char *title, int v) {
     return r;
 }
 
+/* abre ou fecha os campos do cartão; "Salvar" só aparece com eles abertos */
+static void card_set_edit(CardEd *e, gboolean open) {
+    gtk_revealer_set_reveal_child(GTK_REVEALER(e->edit_rev), open);
+    gtk_widget_set_visible(e->f->save, open);
+    gtk_button_set_label(GTK_BUTTON(e->f->cancel), open ? "Cancelar" : "Fechar");
+    gtk_accessible_update_state(GTK_ACCESSIBLE(e->edit_btn), GTK_ACCESSIBLE_STATE_EXPANDED, open, -1);
+}
+
+static void card_toggle_edit(gpointer p) {
+    CardEd *e = p;
+    gboolean open = !gtk_revealer_get_reveal_child(GTK_REVEALER(e->edit_rev));
+    card_set_edit(e, open);
+    if (open) gtk_widget_grab_focus(e->name);
+}
+
+static void card_pay(gpointer p) {
+    CardEd *e = p;
+    g_autofree char *id = g_strdup(e->id);
+    e->f->closing = TRUE;
+    adw_dialog_force_close(e->f->dialog);
+    editor_pay_invoice(id);
+}
+
+/* a fatura em aberto gigante, o uso do limite, as compras por fatura e os atalhos */
+static void card_overview(CardEd *e, Card *c) {
+    GtkWidget *content = e->f->content;
+    adw_dialog_set_content_width(e->f->dialog, 660);
+    CardStatus st;
+    card_status(APP->state, c, APP->today, &st);
+    const Invoice *cur = card_status_current(&st);
+    Cents open = cur ? invoice_open(cur) : 0;
+    char due[11];
+    g_autofree char *label = NULL;
+    if (!cur) label = g_strdup("Sem fatura aberta");
+    else {
+        int n = (int)(cur->due - APP->today);
+        day_br(cur->due, due);
+        label = n < 0 ? g_strdup_printf("Fatura venceu em %s", due) : n == 0 ? g_strdup("Fatura vence hoje") : n == 1 ? g_strdup("Fatura vence amanhã")
+                      : g_strdup_printf("Fatura vence em %.5s, daqui a %d dias", due, n);
+    }
+    double used = c->limit > 0 ? (double)st.used / c->limit : 0;
+    g_autofree char *v = app_money(open), *av = app_money(st.available);
+    g_autofree char *sub = app_hidden() || c->limit <= 0 ? g_strdup_printf("disponível %s", av) : g_strdup_printf("%d%% do limite · disponível %s", (int)(used * 100 + 0.5), av);
+    GtkWidget *top = w_hbox(12);
+    gtk_widget_add_css_class(top, "fin-over");
+    GtkWidget *giant = w_giant(label, v, sub, 54, FALSE);
+    gtk_widget_set_hexpand(giant, TRUE);
+    w_add(top, giant);
+    if (open > 0) {
+        GtkWidget *pay = w_button("Pagar fatura", NULL, "fin-ink", card_pay, e, NULL);
+        gtk_widget_set_valign(pay, GTK_ALIGN_CENTER);
+        w_add(top, pay);
+    }
+    w_add(content, top);
+    if (c->limit > 0) w_add(content, w_level(used, used > 0.9 ? "over" : "purple"));
+    /* compras por fatura: começa na fatura em aberto (sem ela, na mais recente ou na de hoje) */
+    e->inv_ym = cur ? cur->ym : st.invoices->len ? g_array_index(st.invoices, Invoice, st.invoices->len - 1).ym : invoice_ym(c, APP->today);
+    card_status_clear(&st);
+    e->inv_box = w_card(NULL);
+    w_add(content, e->inv_box);
+    card_inv_fill(e);
+    w_add(content, w_label_wrap("Se o banco colocou uma compra em outra fatura (fechou em outro dia, no meio do dia ou lançou com atraso), "
+                                "mova para a anterior ou a seguinte. A data da compra não muda; numa compra parcelada, as parcelas "
+                                "seguintes vão junto.", "fin-muted caption"));
+    GtkWidget *pills = w_wrap(8);
+    e->edit_btn = w_button("Editar cartão", "edit", "fin-white", card_toggle_edit, e, NULL);
+    w_add(pills, e->edit_btn);
+    w_add(pills, w_button("Ler a fatura deste cartão (PDF)", "receipt-long", "fin-white", card_open_bill, e, NULL));
+    w_add(content, pills);
+    /* senha do PDF da fatura lembrada só neste computador (FATURAS.md): dá para esquecer a qualquer momento */
+    if (bill_card_has_password(c->id)) {
+        GtkWidget *row = w_hbox(10);
+        GtkWidget *l = w_label_wrap("Senha do PDF da fatura lembrada neste computador.", "fin-muted");
+        gtk_widget_set_hexpand(l, TRUE);
+        w_add(row, l);
+        w_add(row, w_button("Esquecer senha", NULL, "destructive-action", card_forget_pw, row, NULL));
+        g_object_set_data_full(G_OBJECT(row), "card-id", g_strdup(c->id), g_free);
+        w_add(content, row);
+    }
+}
+
 void editor_card(const char *id) {
     Card *c = id ? app_card(APP->state, id) : NULL;
     CardEd *e = g_new0(CardEd, 1);
     e->id = c ? g_strdup(c->id) : NULL;
-    Frame *f = frame_new(c ? "Editar cartão" : "Novo cartão", "Compras feitas após o dia de fechamento entram na fatura seguinte.", "Salvar");
+    Frame *f = frame_new(c ? c->name : "Novo cartão", c ? NULL : "Compras feitas após o dia de fechamento entram na fatura seguinte.", "Salvar", GROUND_CARD);
     e->f = f;
     g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)card_ed_free);
-    GtkWidget *g = group(f->content, NULL);
+    if (c) card_overview(e, c);
+    GtkWidget *fields = w_vbox(14);
+    GtkWidget *g = group(fields, NULL);
     char b1[32];
     e->name = row_entry("Nome", c ? c->name : "", 40);
     e->limit = row_entry("Limite (R$)", c ? money_input(c->limit, b1) : "", 20);
@@ -1089,34 +1352,17 @@ void editor_card(const char *id) {
     gadd(g, e->close);
     gadd(g, e->due);
     g_signal_connect(f->save, "clicked", G_CALLBACK(card_save), e);
-    if (c) {
-        GtkWidget *bill = w_button("Ler a fatura deste cartão (PDF)", "receipt-long", "pill", card_open_bill, e, NULL);
-        gtk_widget_set_halign(bill, GTK_ALIGN_START);
-        w_add(f->content, bill);
-        /* senha do PDF da fatura lembrada só neste computador (FATURAS.md): dá para esquecer a qualquer momento */
-        if (bill_card_has_password(c->id)) {
-            GtkWidget *row = w_hbox(10);
-            GtkWidget *l = w_label_wrap("Senha do PDF da fatura lembrada neste computador.", "fin-muted");
-            gtk_widget_set_hexpand(l, TRUE);
-            w_add(row, l);
-            w_add(row, w_button("Esquecer senha", NULL, "destructive-action pill", card_forget_pw, row, NULL));
-            g_object_set_data_full(G_OBJECT(row), "card-id", g_strdup(c->id), g_free);
-            w_add(f->content, row);
-        }
-        /* compras por fatura: começa na fatura em aberto (sem ela, na mais recente ou na de hoje) */
-        CardStatus st;
-        card_status(APP->state, c, APP->today, &st);
-        const Invoice *cur = card_status_current(&st);
-        e->inv_ym = cur ? cur->ym : st.invoices->len ? g_array_index(st.invoices, Invoice, st.invoices->len - 1).ym : invoice_ym(c, APP->today);
-        card_status_clear(&st);
-        GtkWidget *gi = group(f->content, "Compras por fatura");
-        (void)gi;
-        e->inv_box = w_vbox(8);
-        w_add(f->content, e->inv_box);
-        card_inv_fill(e);
-        g_signal_connect(delete_button(f, "Excluir cartão"), "clicked", G_CALLBACK(card_delete), e);
-    }
-    frame_present(f, e->name);
+    if (!c) { w_add(f->content, fields); frame_present(f, e->name); return; }
+    GtkWidget *content = f->content;
+    f->content = fields; /* "Excluir cartão" fica junto dos campos */
+    w_add(fields, w_label_wrap("Compras feitas após o dia de fechamento entram na fatura seguinte.", "fin-muted caption"));
+    g_signal_connect(delete_button(f, "Excluir cartão"), "clicked", G_CALLBACK(card_delete), e);
+    f->content = content;
+    e->edit_rev = rev_new();
+    gtk_revealer_set_child(GTK_REVEALER(e->edit_rev), fields);
+    w_add(content, e->edit_rev);
+    card_set_edit(e, FALSE);
+    frame_present(f, NULL);
 }
 
 /* ================================================================ pagar fatura */
@@ -1151,15 +1397,14 @@ void editor_pay_invoice(const char *card_id) {
     char d[11], vb[32];
     g_autofree char *title = g_strdup_printf("Pagar fatura · %s", c->name);
     g_autofree char *sub = g_strdup_printf("Fatura de %s · vence %s · em aberto %s", ml, day_br(cur->due, d), open);
-    Frame *f = frame_new(title, sub, "Registrar pagamento");
+    Frame *f = frame_new(title, sub, "Pagar", GROUND_CARD);
     e->f = f;
     g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)pay_ed_free);
+    e->value = money_field(f->content, "Valor pago", money_input(invoice_open(cur), vb), NULL);
     GtkWidget *g = group(f->content, NULL);
-    e->value = row_entry("Valor pago (R$)", money_input(invoice_open(cur), vb), 20);
     g_autoptr(GPtrArray) an = account_names();
     e->account = row_combo("Pago com a conta", (const char *const *)an->pdata, (int)an->len, 0);
     e->date = row_date("Data do pagamento", APP->today, FALSE);
-    gadd(g, e->value);
     gadd(g, e->account);
     gadd(g, e->date);
     card_status_clear(&st);
@@ -1217,13 +1462,13 @@ void editor_recurring(const char *id) {
     RecEd *e = g_new0(RecEd, 1);
     e->id = r ? g_strdup(r->id) : NULL;
     e->k = r ? r->kind : KIND_EXPENSE;
-    Frame *f = frame_new(r ? "Editar recorrência" : "Nova recorrência", "Cria um lançamento pendente por mês, a partir da data de início.", "Salvar");
+    Frame *f = frame_new(r ? "Editar recorrência" : "Nova recorrência", "Cria um lançamento pendente por mês, a partir da data de início.", "Salvar", GROUND_GRAY);
     e->f = f;
     g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)rec_ed_free);
-    GtkWidget *g = group(f->content, NULL);
     char vb[32];
+    e->value = money_field(f->content, "Valor por mês", r ? money_input(r->value, vb) : "", NULL);
+    GtkWidget *g = group(f->content, NULL);
     e->desc = row_entry("Descrição", r ? r->desc : "", 120);
-    e->value = row_entry("Valor (R$)", r ? money_input(r->value, vb) : "", 20);
     const char *kinds[2] = {"Despesa", "Receita"};
     e->kind = row_combo("Tipo", kinds, 2, e->k == KIND_INCOME ? 1 : 0);
     e->day = adw_spin_row_new_with_range(1, 31, 1);
@@ -1240,7 +1485,6 @@ void editor_recurring(const char *id) {
     e->card = row_combo("Cartão (opcional)", (const char *const *)cn->pdata, (int)cn->len, r && r->card_id[0] ? index_of_card(r->card_id) + 1 : 0);
     g_ptr_array_unref(cn);
     gadd(g, e->desc);
-    gadd(g, e->value);
     gadd(g, e->kind);
     gadd(g, e->day);
     gadd(g, e->cat);
@@ -1289,18 +1533,17 @@ static void lim_delete(GtkButton *b, LimEd *e) {
 void editor_limit(const char *category) {
     LimEd *e = g_new0(LimEd, 1);
     e->current = g_strdup(category);
-    Frame *f = frame_new(category ? "Editar limite" : "Novo limite", "Valor máximo mensal da categoria. Despesas pendentes do mês também contam.", "Salvar");
+    Frame *f = frame_new(category ? "Editar limite" : "Novo limite", "Valor máximo mensal da categoria. Despesas pendentes do mês também contam.", "Salvar", GROUND_BLUE);
     e->f = f;
     g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)lim_ed_free);
-    GtkWidget *g = group(f->content, NULL);
     g_autoptr(GPtrArray) cats = cats_with(KIND_EXPENSE, category);
     e->cat = combo_of("Categoria", cats, category ? category : app_first_category(APP->state, KIND_EXPENSE));
     Cents v = 0;
     char vb[32];
     gboolean has = category && app_limit(APP->state, category, &v);
-    e->value = row_entry("Valor mensal (R$)", has ? money_input(v, vb) : "", 20);
+    e->value = money_field(f->content, "Valor mensal", has ? money_input(v, vb) : "", NULL);
+    GtkWidget *g = group(f->content, NULL);
     gadd(g, e->cat);
-    gadd(g, e->value);
     g_signal_connect(f->save, "clicked", G_CALLBACK(lim_save), e);
     if (category) g_signal_connect(delete_button(f, "Excluir limite"), "clicked", G_CALLBACK(lim_delete), e);
     frame_present(f, e->value);
@@ -1412,26 +1655,27 @@ void editor_shared(const char *id) {
     ShEd *e = g_new0(ShEd, 1);
     e->id = x ? g_strdup(x->id) : NULL;
     Frame *f = frame_new(x ? "Editar despesa compartilhada" : "Nova despesa compartilhada",
-                         "Quem pagou recebe de cada participante a parte dele. Não mexe no saldo das contas nem nos lançamentos.", "Salvar");
+                         "Quem pagou recebe de cada participante a parte dele. Não mexe no saldo das contas nem nos lançamentos.", "Salvar", GROUND_GREEN);
     e->f = f;
     g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)sh_ed_free);
-    GtkWidget *g1 = group(f->content, NULL);
     char b1[48];
+    e->total = money_field(f->content, "Valor total", x ? money_input(x->total, b1) : "", NULL);
+    GtkWidget *g1 = group(f->content, NULL);
     e->name = row_entry("Nome", x ? x->name : "", SHARED_NAME_MAX);
     gtk_widget_set_tooltip_text(e->name, "Ex.: Mercado do mês");
-    e->total = row_entry("Valor total (R$)", x ? money_input(x->total, b1) : "", 20);
     e->date = row_date("Data", x ? x->date : APP->today, FALSE);
     const char *splits[2] = {"Partes iguais", "Valor de cada um"};
     e->split = row_combo("Divisão", splits, 2, x && x->split == SPLIT_CUSTOM ? 1 : 0);
     gadd(g1, e->name);
-    gadd(g1, e->total);
     gadd(g1, e->date);
     gadd(g1, e->split);
 
-    w_add(f->content, w_label("Participantes", "heading"));
-    w_add(f->content, w_label_wrap("Inclua quem pagou. Na divisão \"Valor de cada um\", as partes precisam somar o total.", "fin-muted caption"));
+    GtkWidget *pc = w_card(NULL);
+    w_add(f->content, pc);
+    w_add(pc, w_title("Participantes"));
+    w_add(pc, w_label_wrap("Inclua quem pagou. Na divisão \"Valor de cada um\", as partes precisam somar o total.", "fin-muted caption"));
     e->people_box = w_vbox(6);
-    w_add(f->content, e->people_box);
+    w_add(pc, e->people_box);
     const char *empty[1] = {""};
     e->payer = row_combo("Quem pagou", empty, 1, 0);
     int payer_idx = 0;
@@ -1450,7 +1694,7 @@ void editor_shared(const char *id) {
     gtk_widget_add_css_class(add, "fin-pill");
     gtk_widget_set_halign(add, GTK_ALIGN_START);
     g_signal_connect(add, "clicked", G_CALLBACK(sh_add_clicked), e);
-    w_add(f->content, add);
+    w_add(pc, add);
     GtkWidget *g2 = group(f->content, NULL);
     gadd(g2, e->payer);
     e->note = row_entry("Observação (opcional)", x ? x->note : "", SHARED_NOTE_MAX);
@@ -1495,14 +1739,13 @@ static void shared_payment_editor(const char *expense_id, const char *person_id)
     ShPayEd *e = g_new0(ShPayEd, 1);
     e->expense = g_strdup(expense_id);
     e->person = g_strdup(person_id);
-    Frame *f = frame_new("Registrar pagamento", sub, "Registrar");
+    Frame *f = frame_new("Registrar pagamento", sub, "Registrar", GROUND_GREEN);
     e->f = f;
     g_object_set_data_full(G_OBJECT(f->dialog), "ed", e, (GDestroyNotify)sh_pay_ed_free);
-    GtkWidget *g = group(f->content, NULL);
     char b[48];
-    e->value = row_entry("Valor (R$)", money_input(rem, b), 20);
+    e->value = money_field(f->content, "Valor recebido", money_input(rem, b), NULL);
+    GtkWidget *g = group(f->content, NULL);
     e->date = row_date("Data", APP->today, FALSE);
-    gadd(g, e->value);
     gadd(g, e->date);
     g_signal_connect(f->save, "clicked", G_CALLBACK(sh_pay_save), e);
     frame_present(f, e->value);
@@ -1639,11 +1882,11 @@ void shared_sheet(const char *id) {
     AdwDialog *d = adw_dialog_new();
     adw_dialog_set_title(d, x->name);
     adw_dialog_set_content_width(d, 560);
-    adw_dialog_set_content_height(d, 640);
     GtkWidget *tv = adw_toolbar_view_new();
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(tv), adw_header_bar_new());
     GtkWidget *sw = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sw), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(sw), TRUE);
     GtkWidget *c = w_vbox(12);
     gtk_widget_set_margin_start(c, 18);
     gtk_widget_set_margin_end(c, 18);
@@ -1651,57 +1894,63 @@ void shared_sheet(const char *id) {
     gtk_widget_set_margin_bottom(c, 18);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), c);
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), sw);
-    adw_dialog_set_child(d, tv);
+    adw_dialog_set_child(d, fin_ground_new(tv, GROUND_SHEET, GROUND_GREEN));
 
     SharedSummary sm;
     shared_summary(x, &sm);
     const SharedPerson *payer = shared_person(x, x->payer_id);
     char dt[11];
-    g_autofree char *mt = app_money(x->total);
-    g_autofree char *head = g_strdup_printf("%s · %s · pagou: %s · %s", mt, day_br(x->date, dt), payer ? payer->name : "?",
+    g_autofree char *mt = app_money(x->total), *mp0 = app_money(shared_pending(&sm)), *mr0 = app_money(sm.received);
+    SharedState state = shared_state(&sm);
+    g_autofree char *head = g_strdup_printf("de %s · %s · pagou: %s · %s", mt, day_br(x->date, dt), payer ? payer->name : "?",
                                             x->split == SPLIT_CUSTOM ? "valor de cada um" : "partes iguais");
-    w_add(c, w_label_wrap(head, "fin-muted"));
+    w_add(c, w_giant(state == SHARED_SETTLED ? "Quitada: não falta nada" : "Falta receber", mp0, head, 56, TRUE));
     GtkWidget *tot = w_hbox(10);
     gtk_box_set_homogeneous(GTK_BOX(tot), TRUE);
-    GtkWidget *a1 = w_vbox(2), *a2 = w_vbox(2);
-    w_add(a1, w_label("Falta receber", "fin-muted caption"));
-    w_add(a1, w_money(shared_pending(&sm), "fin-money-mid fin-red"));
-    w_add(a2, w_label("Recebido", "fin-muted caption"));
-    w_add(a2, w_money(sm.received, "fin-money-mid fin-green"));
-    w_add(tot, a1);
-    w_add(tot, a2);
+    gtk_widget_add_css_class(tot, "fin-over");
+    w_add(tot, w_stat("check", "green", "Recebido", mr0, NULL));
+    w_add(tot, w_stat("group", "accent", "Situação", shared_state_label(state), NULL));
     w_add(c, tot);
-    w_add(c, w_label(shared_state_label(shared_state(&sm)), "heading"));
-    if (x->note[0]) w_add(c, w_label_wrap(x->note, "fin-muted"));
+    if (x->note[0]) w_add(c, w_label_wrap(x->note, "fin-sub"));
     if (x->receipt[0]) w_add(c, w_label_wrap("Tem comprovante guardado no app Android.", "fin-muted caption"));
 
-    w_add(c, w_label("Participantes", "heading"));
+    GtkWidget *pc = w_card(NULL);
+    w_add(pc, w_title("Participantes"));
     for (guint i = 0; i < sm.people->len; i++) {
         PersonStatus *ps = &g_array_index(sm.people, PersonStatus, i);
-        GtkWidget *row = w_vbox(4);
-        gtk_widget_add_css_class(row, "fin-soft");
-        GtkWidget *top = w_hbox(8);
-        GtkWidget *n = w_label(ps->person->name, "heading");
-        gtk_widget_set_hexpand(n, TRUE);
-        gtk_label_set_xalign(GTK_LABEL(n), 0);
-        w_add(top, n);
-        if (!ps->is_payer) w_add(top, w_money(ps->owed, NULL));
-        w_add(row, top);
+        if (i) w_add(pc, w_sep());
+        GtkWidget *row = w_vbox(6);
+        GtkWidget *top = w_hbox(12);
         PersonState st = person_state(ps);
+        w_add(top, w_icon_tile(st == PERSON_PENDING || st == PERSON_PARTIAL ? "group" : "check", st == PERSON_PENDING ? "red" : st == PERSON_PARTIAL ? "orange" : "green", FALSE));
+        GtkWidget *t = w_vbox(0);
+        gtk_widget_set_hexpand(t, TRUE);
+        gtk_widget_set_valign(t, GTK_ALIGN_CENTER);
+        w_add(t, w_label(ps->person->name, "fin-item"));
         g_autofree char *mp = app_money(ps->paid), *mr = app_money(person_remaining(ps));
         g_autofree char *line = st == PERSON_PARTIAL ? g_strdup_printf("%s · devolveu %s, faltam %s", person_state_label(st), mp, mr)
                                                      : g_strdup(person_state_label(st));
-        w_add(row, w_label_wrap(line, st == PERSON_PENDING ? "caption fin-red" : "fin-muted caption"));
+        w_add(t, w_label_wrap(line, st == PERSON_PENDING ? "caption fin-red" : "fin-muted caption"));
+        w_add(top, t);
+        if (!ps->is_payer) {
+            GtkWidget *ow = w_money(ps->owed, NULL);
+            gtk_widget_set_valign(ow, GTK_ALIGN_CENTER);
+            w_add(top, ow);
+        }
+        w_add(row, top);
         if (st == PERSON_PENDING || st == PERSON_PARTIAL) {
-            GtkWidget *btns = w_hbox(6);
-            w_add(btns, w_pill("Registrar pagamento", act_pay, sh_act(d, x->id, ps->person->id), sh_act_free));
-            w_add(btns, w_pill("Quitar", act_settle, sh_act(d, x->id, ps->person->id), sh_act_free));
+            GtkWidget *btns = w_wrap(8);
+            gtk_widget_set_margin_start(btns, 50);
+            w_add(btns, w_button("Quitar", NULL, "fin-ink fin-mini", act_settle, sh_act(d, x->id, ps->person->id), sh_act_free));
+            w_add(btns, w_button("Registrar pagamento", NULL, "fin-pill fin-mini", act_pay, sh_act(d, x->id, ps->person->id), sh_act_free));
             w_add(row, btns);
         }
-        w_add(c, row);
+        w_add(pc, row);
     }
+    w_add(c, pc);
     if (x->payments->len) {
-        w_add(c, w_label("Pagamentos", "heading"));
+        GtkWidget *yc = w_card(NULL);
+        w_add(yc, w_title("Pagamentos"));
         for (guint i = 0; i < x->payments->len; i++) {
             SharedPayment *p = x->payments->pdata[i];
             const SharedPerson *who = shared_person(x, p->person_id);
@@ -1709,23 +1958,22 @@ void shared_sheet(const char *id) {
             g_autofree char *t = g_strdup_printf("%s · %s", who ? who->name : "?", day_br(p->date, dt));
             GtkWidget *l = w_label(t, NULL);
             gtk_widget_set_hexpand(l, TRUE);
-            gtk_label_set_xalign(GTK_LABEL(l), 0);
             w_add(row, l);
             w_add(row, w_money(p->value, "fin-green"));
-            GtkWidget *del = w_button(NULL, "delete", "flat", act_del_payment, sh_act(d, x->id, p->id), sh_act_free);
+            GtkWidget *del = w_button(NULL, "delete", "flat circular", act_del_payment, sh_act(d, x->id, p->id), sh_act_free);
             gtk_widget_set_tooltip_text(del, "Excluir pagamento");
+            w_a11y_name_from_tooltip(del);
             w_add(row, del);
-            w_add(c, row);
+            w_add(yc, row);
         }
+        w_add(c, yc);
     }
     shared_summary_clear(&sm);
-    GtkWidget *acts = w_hbox(8);
-    gtk_widget_set_halign(acts, GTK_ALIGN_CENTER);
-    gtk_widget_set_margin_top(acts, 8);
-    w_add(acts, w_pill("Editar", act_edit, sh_act(d, x->id, NULL), sh_act_free));
-    w_add(acts, w_button("Imagem", "download", "fin-pill", act_png, sh_act(d, x->id, NULL), sh_act_free));
-    w_add(acts, w_button("PDF", "picture-as-pdf", "fin-pill", act_pdf, sh_act(d, x->id, NULL), sh_act_free));
-    GtkWidget *del = w_button("Excluir", NULL, "destructive-action pill", act_delete, sh_act(d, x->id, NULL), sh_act_free);
+    GtkWidget *acts = w_wrap(8);
+    w_add(acts, w_button("Editar", "edit", "fin-white", act_edit, sh_act(d, x->id, NULL), sh_act_free));
+    w_add(acts, w_button("Imagem", "download", "fin-white", act_png, sh_act(d, x->id, NULL), sh_act_free));
+    w_add(acts, w_button("PDF", "picture-as-pdf", "fin-white", act_pdf, sh_act(d, x->id, NULL), sh_act_free));
+    GtkWidget *del = w_button("Excluir", NULL, "destructive-action", act_delete, sh_act(d, x->id, NULL), sh_act_free);
     w_add(acts, del);
     w_add(c, acts);
     adw_dialog_present(d, GTK_WIDGET(APP->window));
@@ -1771,11 +2019,13 @@ static void hist_fill(ShHist *h) {
         shared_summary(x, &sm);
         SharedState s = shared_state(&sm);
         GtkWidget *btn = gtk_button_new();
-        gtk_widget_add_css_class(btn, "fin-row");
-        GtkWidget *row = w_hbox(10);
-        GtkWidget *t = w_vbox(2);
+        gtk_widget_add_css_class(btn, "fin-line");
+        if (shown) w_add(h->list, w_sep());
+        GtkWidget *row = w_hbox(12);
+        w_add(row, w_icon_tile(s == SHARED_SETTLED ? "check" : "group", "green", FALSE));
+        GtkWidget *t = w_vbox(0);
         gtk_widget_set_hexpand(t, TRUE);
-        GtkWidget *n = w_label(x->name, "heading");
+        GtkWidget *n = w_label(x->name, "fin-item");
         gtk_label_set_ellipsize(GTK_LABEL(n), PANGO_ELLIPSIZE_END);
         w_add(t, n);
         char dt[11];
@@ -1784,7 +2034,7 @@ static void hist_fill(ShHist *h) {
         gtk_label_set_ellipsize(GTK_LABEL(sl), PANGO_ELLIPSIZE_END);
         w_add(t, sl);
         w_add(row, t);
-        w_add(row, w_money(s == SHARED_SETTLED ? x->total : shared_pending(&sm), s == SHARED_SETTLED ? "fin-muted" : "fin-red heading"));
+        w_add(row, w_money(s == SHARED_SETTLED ? x->total : shared_pending(&sm), s == SHARED_SETTLED ? "fin-muted" : NULL));
         shared_summary_clear(&sm);
         gtk_button_set_child(GTK_BUTTON(btn), row);
         g_object_set_data_full(G_OBJECT(btn), "id", g_strdup(x->id), g_free);
@@ -1815,6 +2065,7 @@ void shared_history(void) {
     gtk_widget_set_margin_bottom(box, 18);
     GtkWidget *bar = w_hbox(8);
     h->search = gtk_search_entry_new();
+    gtk_widget_add_css_class(h->search, "fin-search");
     gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(h->search), "Buscar por nome, pessoa ou observação");
     gtk_widget_set_hexpand(h->search, TRUE);
     static const char *const STATES[] = {"Todas", "Pendentes", "Parcialmente pagas", "Quitadas", NULL};
@@ -1825,11 +2076,12 @@ void shared_history(void) {
     GtkWidget *sw = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sw), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_widget_set_vexpand(sw, TRUE);
-    h->list = w_vbox(4);
+    h->list = w_card(NULL);
+    gtk_widget_set_valign(h->list, GTK_ALIGN_START);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), h->list);
     w_add(box, sw);
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), box);
-    adw_dialog_set_child(d, tv);
+    adw_dialog_set_child(d, fin_ground_new(tv, GROUND_SHEET, GROUND_GREEN));
     g_signal_connect(h->search, "search-changed", G_CALLBACK(hist_search), h);
     g_signal_connect(h->state, "notify::selected", G_CALLBACK(hist_changed), h);
     hist_fill(h);

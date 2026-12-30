@@ -138,7 +138,7 @@ static char *change_text(gboolean ok, double v, const char *label) {
     return g_strdup_printf("%s%s vs. %s", v >= 0 ? "+" : "−", p, label);
 }
 
-void chart_donut(cairo_t *cr, double cx, double cy, double d, double thick, const Cents *values, int n, Cents total) {
+void chart_donut(cairo_t *cr, double cx, double cy, double d, double thick, const Cents *values, const guint32 *colors, int n, Cents total) {
     double r = d / 2 - thick / 2;
     double start = -G_PI / 2;
     cairo_set_line_width(cr, thick);
@@ -153,7 +153,7 @@ void chart_donut(cairo_t *cr, double cx, double cy, double d, double thick, cons
     for (int i = 0; i < n; i++) {
         double sweep = 2 * G_PI * values[i] / total;
         if (sweep <= 0) continue;
-        theme_cairo(cr, CHART_SERIES[i % 8]);
+        theme_cairo(cr, colors[i]);
         cairo_new_path(cr); /* não liga o arco ao ponto atual (ex.: fim de um texto) */
         double gap = n > 1 ? 0.014 : 0;
         cairo_arc(cr, cx, cy, r, start, start + MAX(sweep - gap, 0.009));
@@ -266,13 +266,13 @@ static void donut(Pen *p, GPtrArray *rows, Cents total) {
     g_autofree char *others = rest ? g_strdup_printf("Outras (%u)", rest) : NULL;
     if (rest) { names[7] = others; n = 8; }
     double d = 130, cx = M + d / 2 + 6, cy = p->y + d / 2 + 6;
-    if (p->draw) chart_donut(p->cr, cx, cy, d, 22, values, n, total);
+    if (p->draw) chart_donut(p->cr, cx, cy, d, 22, values, theme_palette_for(THEME_LIGHT, FALSE)->cat, n, total);
     text(p, "Total", cx, cy - 4, 8, MUTED, FALSE, AL_CENTER, 0);
     g_autofree char *tc = report_compact(total);
     text(p, tc, cx, cy + 11, 11, INK, TRUE, AL_CENTER, 0);
     double lx = M + d + 30, ly = p->y + 14;
     for (int i = 0; i < n; i++) {
-        rect(p, lx, ly - 8, 9, 9, CHART_SERIES[i % 8], 2);
+        rect(p, lx, ly - 8, 9, 9, theme_palette_for(THEME_LIGHT, FALSE)->cat[i], 2);
         text(p, names[i], lx + 16, ly, 9.5, INK, FALSE, AL_LEFT, 200);
         g_autofree char *m = money(values[i]);
         text(p, m, W - M - 52, ly, 9.5, INK, TRUE, AL_RIGHT, 0);
@@ -312,7 +312,7 @@ static void category_table(Pen *p, GPtrArray *rows, gboolean with_limit) {
         CategoryRow *row = rows->pdata[i];
         row_break(p, 18, cols, n, 2);
         double base = p->y + 11, x = M + 6;
-        guint32 color = CHART_SERIES[MIN(i, 7) % 8];
+        guint32 color = theme_palette_for(THEME_LIGHT, FALSE)->cat[MIN(i, 7)];
         text(p, row->name, x, base, 9, INK, FALSE, AL_LEFT, cols[0].w - 8);
         x += cols[0].w;
         rect(p, x, p->y + 5, cols[1].w - 10, 6, TRACK, 3);

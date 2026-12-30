@@ -101,8 +101,12 @@ void show_shortcuts(void);
 GtkWidget *tx_row_new(const Tx *t);
 /* [with_date] FALSE quando a data já aparece no título (lista por dia e calendário) */
 GtkWidget *tx_row_full(const Tx *t, gboolean with_date);
+/* a mesma linha para colunas estreitas (painel do dia), com a situação embaixo do nome */
+GtkWidget *tx_row_compact(const Tx *t);
 /* abre o lançamento da linha ou, se for previsto, a recorrência */
 void tx_row_activate(GtkWidget *row);
+/* marca como pago ou recebido (ou volta para pendente), com confirmação e "Desfazer" */
+void tx_toggle_paid(gpointer id);
 const char *tx_status(const Tx *t, gboolean *late);
 
 

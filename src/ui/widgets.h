@@ -7,6 +7,7 @@
 #pragma once
 #include <adwaita.h>
 #include "core/model.h"
+#include "categories.h"
 
 G_BEGIN_DECLS
 
@@ -26,6 +27,9 @@ GtkWidget *w_sep(void);    /* linha fina entre itens de uma lista */
 /* cabeçalho de cartão: título à esquerda e uma ação (link, botão) ou nada à direita */
 GtkWidget *w_card_head(const char *title, GtkWidget *action);
 
+/* caixa que põe os filhos lado a lado, cada um na sua largura, e quebra a linha quando falta espaço */
+GtkWidget *w_wrap(int spacing);
+
 /* ---- texto ---- */
 GtkWidget *w_label(const char *text, const char *classes);
 GtkWidget *w_label_wrap(const char *text, const char *classes);
@@ -35,21 +39,37 @@ GtkWidget *w_section_head(const char *eyebrow, const char *title);
 /* valor em reais (respeita "Ocultar valores") */
 GtkWidget *w_money(Cents c, const char *classes);
 GtkWidget *w_badge(const char *text, const char *variant);
+/* O número gigante da tela (um só por tela): rótulo em cima, valor e, embaixo, um complemento (ou NULL).
+ * [px] é o tamanho com a letra normal; ele acompanha a letra do sistema e encolhe quando falta largura. */
+GtkWidget *w_giant(const char *label, const char *value, const char *sub, double px, gboolean center);
+/* "Previsto em 31/12: R$ 10,00", com o valor em destaque */
+GtkWidget *w_sub_value(const char *text, const char *value);
+/* bloco translúcido sobre o fundo: ícone, rótulo, valor e um complemento (ou NULL) */
+GtkWidget *w_stat(const char *icon, const char *tone, const char *label, const char *value, const char *sub);
+/* um filho que diminui para caber na largura (valores grandes) */
+GtkWidget *w_fit(GtkWidget *child, float xalign);
+/* título da página (32 px), com um complemento embaixo (ou NULL) e uma ação à direita (ou NULL) */
+GtkWidget *w_page_head(const char *title, const char *sub, GtkWidget *action);
 
 /* ---- gráficos simples ---- */
 GtkWidget *w_level(double fraction, const char *variant);
+/* barra na cor da categoria [index] de uma lista (theme_palette()->cat) */
+GtkWidget *w_bar(double fraction, guint32 argb);
+/* anel de progresso com um ícone no meio; vazio com "Ocultar valores" */
+GtkWidget *w_ring(double fraction, const char *icon, const char *tone, int px);
+/* Bloco de cor que abre algo: anel (ou só o ícone, com [fraction] < 0), porcentagem, rótulo, valor e complemento. */
+GtkWidget *w_tile(const char *icon, const char *tone, double fraction, const char *label, const char *value, const char *sub,
+                  const char *tooltip, FinFn fn, gpointer data, GDestroyNotify destroy);
 
 /* ---- ícones (Phosphor Icons, nome sem "fin-"/"-symbolic") ---- */
 GtkWidget *w_icon(const char *name, int px);
 GtkWidget *w_icon_label(const char *icon, const char *text, const char *classes);
-/* ícone dentro de um quadradinho de cantos arredondados, com fundo suave da cor [color]
+/* o mesmo ícone no peso Fill (bolinhas, anéis e aba ativa); sem desenho cheio, usa o normal */
+GtkWidget *w_icon_fill(const char *name, int px);
+/* ícone cheio dentro de uma bolinha, com fundo suave da cor [color]
  * ("blue", "green", "orange", "red", "purple", "yellow", "teal" ou "gray") */
 GtkWidget *w_icon_tile(const char *icon, const char *color, gboolean big);
-/* cor do quadradinho de uma categoria (a mesma em todas as telas) */
-const char *category_color(const char *category);
 char *icon_name(const char *name); /* "home" → "fin-home-symbolic" */
-/* ícone de categoria (NULL se não houver: mostra a inicial) */
-const char *category_icon(const char *category);
 GtkWidget *w_category_glyph(const char *category);
 
 /* ---- botões ---- */
@@ -64,6 +84,8 @@ GtkWidget *w_pill(const char *label, FinFn fn, gpointer data, GDestroyNotify des
 GtkWidget *w_more_link(const char *label, FinFn fn, gpointer data, GDestroyNotify destroy);
 /* botão "Por quê?" que mostra a explicação logo abaixo */
 GtkWidget *w_why(const char *why);
+/* só o link "Por quê?"; a explicação sai em [text], para ficar embaixo de uma linha de links */
+GtkWidget *w_why_link(const char *why, GtkWidget **text);
 /* Cartão que abre e fecha com o botão + / − (o estado fica guardado por [key] durante a sessão). */
 GtkWidget *w_collapsible(const char *key, const char *title, const char *summary, GtkWidget **content);
 
