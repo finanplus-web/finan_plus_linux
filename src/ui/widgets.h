@@ -16,6 +16,10 @@ typedef void (*FinTextFn)(const char *text, gpointer data);
 
 /* ---- layout ---- */
 GtkWidget *w_box(GtkOrientation o, int spacing);
+/* duração das animações: troca de tela e abrir ou fechar um bloco (os padrões do GTK são 200 e 250) */
+#define W_FADE_MS 80
+#define W_SLIDE_MS 120
+
 #define w_vbox(s) w_box(GTK_ORIENTATION_VERTICAL, (s))
 #define w_hbox(s) w_box(GTK_ORIENTATION_HORIZONTAL, (s))
 void w_clear(GtkWidget *box);

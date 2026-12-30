@@ -14,6 +14,7 @@
 - **Reserva para meta:** o lançamento abre com "Abrir a meta" e "Excluir lançamento"; excluir devolve o valor para a conta. No calendário, ela tem um ponto próprio e não entra no total do dia.
 - **Dívidas** passa a ser uma das categorias de quem começa do zero, e o CSV ganha a coluna `anotacoes`.
 - **Backup:** os campos novos são os mesmos do Android (`account`, `outside`, `marks`, `closed`, `inTotal` e `sims`) e só aparecem quando usados. Backups e dados antigos abrem como antes.
+- **App mais rápido:** o fundo colorido é calculado várias vezes mais depressa, sem mudar um ponto da imagem, e as outras telas são preparadas logo depois de abrir o app ou salvar, para a troca não esperar. A troca de tela, os blocos que abrem e fecham e a cor dos botões ao passar o mouse ficaram com animações mais curtas.
 - **Escolher a fatura da compra no cartão** (como no Android e no web; [FATURA-DA-COMPRA.md](docs/recursos/FATURA-DA-COMPRA.md)): quando o banco fecha a fatura em outro dia, no meio da manhã ou lança a compra com atraso, dá para dizer em qual fatura a compra entra. No lançamento, **Mais opções › Fatura** tem a automática, a anterior e a seguinte. Ao abrir o cartão em Meu dinheiro, **Compras por fatura** passa de fatura em fatura e cada compra pode ir para a anterior ou a seguinte, com as parcelas seguintes junto. A data da compra não muda, e o backup ganha o campo `invoice`.
 
 ## 1.6.0 — Backup automático, comprovantes e correções da auditoria (14/12/2026)
