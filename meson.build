@@ -11,7 +11,7 @@ add_project_arguments(
   cc.get_supported_arguments([
     '-Wno-unused-parameter', '-Wno-missing-field-initializers', '-Wformat=2', '-Wformat-security',
     '-Werror=implicit-function-declaration', '-Werror=format-security', '-fstack-protector-strong',
-    '-fno-strict-aliasing', '-D_FORTIFY_SOURCE=2']),
+    '-fno-strict-aliasing', '-fno-math-errno', '-fno-trapping-math', '-D_FORTIFY_SOURCE=2']),
   '-DAPP_VERSION="@0@"'.format(meson.project_version()),
   '-DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_76',
   language: 'c')
@@ -37,7 +37,7 @@ core_src = files(
   'src/core/date.c', 'src/core/model.c', 'src/core/money.c', 'src/core/finance.c', 'src/core/ops.c',
   'src/core/backup.c', 'src/core/assist_text.c', 'src/core/assist_dict.c', 'src/core/assist_categorizer.c',
   'src/core/assist_insights.c', 'src/core/assist_ask.c', 'src/core/report.c', 'src/core/store.c', 'src/core/prefs.c',
-  'src/core/period.c', 'src/core/simulator.c', 'src/core/bill.c', 'src/core/billpdf.c', 'src/core/features.c', 'src/core/donation.c', 'src/core/debts.c', 'src/core/shared.c', 'src/core/backup_crypto.c', 'src/core/autobackup.c')
+  'src/core/period.c', 'src/core/simulator.c', 'src/core/bill.c', 'src/core/billpdf.c', 'src/core/features.c', 'src/core/donation.c', 'src/core/debts.c', 'src/core/goals.c', 'src/core/shared.c', 'src/core/backup_crypto.c', 'src/core/autobackup.c')
 
 # núcleo sem interface (testado separadamente)
 core_lib = static_library('financore', core_src,
@@ -47,10 +47,10 @@ core_dep = declare_dependency(link_with: core_lib, include_directories: include_
   dependencies: [glib, gio, json, sodium, secret, poppler, crypto, m])
 
 ui_src = files(
-  'src/main.c', 'src/ui/window.c', 'src/ui/theme.c', 'src/ui/widgets.c', 'src/ui/page_home.c',
+  'src/main.c', 'src/ui/window.c', 'src/ui/theme.c', 'src/ui/ground.c', 'src/ui/categories.c', 'src/ui/widgets.c', 'src/ui/page_home.c',
   'src/ui/page_moves.c', 'src/ui/page_money.c', 'src/ui/page_calendar.c', 'src/ui/simulator.c', 'src/ui/page_reports.c', 'src/ui/page_assist.c', 'src/ui/page_settings.c',
-  'src/ui/editors.c', 'src/ui/lock.c', 'src/ui/data.c', 'src/ui/notify.c', 'src/ui/misc.c', 'src/ui/pdf.c',
-  'src/ui/pdf_render.c', 'src/ui/shared_receipt.c', 'src/ui/billsheet.c', 'src/ui/charts.c')
+  'src/ui/editors.c', 'src/ui/goals_ui.c', 'src/ui/lock.c', 'src/ui/data.c', 'src/ui/notify.c', 'src/ui/misc.c', 'src/ui/pdf.c',
+  'src/ui/pdf_render.c', 'src/ui/draw.c', 'src/ui/shared_receipt.c', 'src/ui/billsheet.c', 'src/ui/charts.c')
 
 executable('finan-plus', ui_src, resources,
   dependencies: [core_dep, gtk, adw],
@@ -79,6 +79,8 @@ test_core = executable('test-core', 'tests/test_core.c',
 test('núcleo (casos do app Android)', test_core, env: ['FINAN_PLUS_NO_KEYRING=1'])
 test_period = executable('test-period', 'tests/test_period.c', dependencies: [core_dep])
 test('período, calendário e simulador (casos do Android 1.4.0)', test_period, env: ['FINAN_PLUS_NO_KEYRING=1'])
+test_goals = executable('test-goals', 'tests/test_goals.c', dependencies: [core_dep])
+test('metas mês a mês, simulações, antecipação e conta isolada (casos do Android 1.24)', test_goals, env: ['FINAN_PLUS_NO_KEYRING=1'])
 test_autobackup = executable('test-autobackup', 'tests/test_autobackup.c', dependencies: [core_dep],
   c_args: ['-DBACKUP_FIXTURES="@0@"'.format(meson.current_source_dir() / 'tests/fixtures/backup')])
 test('backup criptografado e automático (formato do Android 1.7)', test_autobackup, env: ['FINAN_PLUS_NO_KEYRING=1'])
@@ -87,7 +89,8 @@ test('armazenamento e PIN', test_store, env: ['FINAN_PLUS_NO_KEYRING=1'])
 test_bill = executable('test-bill', 'tests/test_bill.c', dependencies: [core_dep],
   c_args: ['-DFIXTURES="@0@"'.format(meson.current_source_dir() / 'tests/fixtures/faturas')])
 test('ler fatura ou boleto (casos do Android e da web)', test_bill, env: ['FINAN_PLUS_NO_KEYRING=1'])
-test_pdf = executable('test-pdf', 'tests/test_pdf.c', 'src/ui/pdf_render.c', 'src/ui/theme.c',
+test_pdf = executable('test-pdf', 'tests/test_pdf.c', 'src/ui/pdf_render.c', 'src/ui/draw.c', 'src/ui/shared_receipt.c', 'src/ui/theme.c',
+  'src/ui/ground.c', 'src/ui/categories.c', resources,
   dependencies: [core_dep, gtk, adw])
 test('relatório em PDF', test_pdf)
 

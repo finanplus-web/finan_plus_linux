@@ -6,6 +6,8 @@
  */
 #include "core/backup.h"
 #include "ui/pdf.h"
+#include "ui/shared_receipt.h"
+#include "core/shared.h"
 #include <glib/gstdio.h>
 #include <string.h>
 
@@ -60,6 +62,37 @@ static void test_many_pages(void) {
     g_assert_cmpint(p1, >=, 10);
 }
 
+/* comprovante e imagem de uma despesa com muita gente, nomes longos e valores enormes */
+static void test_receipt(void) {
+    g_autoptr(AppState) s = app_state_new();
+    SharedPersonDraft ppl[30];
+    char names[30][64];
+    for (int i = 0; i < 30; i++) {
+        g_snprintf(names[i], sizeof names[i], "Participante de nome comprido %d", i);
+        ppl[i] = (SharedPersonDraft){"", names[i], ""};
+    }
+    SharedDraft d = {.name = "Casa de praia com um nome bem comprido", .total = "99.999.999,00", .date = day_today(), .split = SPLIT_EQUAL,
+                     .people = ppl, .n_people = 30, .payer_index = 0, .note = "Aluguel da casa."};
+    OpErr err;
+    g_autofree char *id = NULL;
+    g_assert_true(shared_save(s, NULL, &d, &id, &err));
+    const SharedExpense *x = app_shared(s, id);
+    g_autofree char *dir = g_dir_make_tmp("finan-pdf-XXXXXX", NULL);
+    for (int pdf = 0; pdf < 2; pdf++) {
+        g_autofree char *path = g_build_filename(dir, pdf ? "c.pdf" : "c.png", NULL);
+        g_autoptr(GError) e = NULL;
+        g_assert_true(shared_receipt_write(x, path, pdf, &e));
+        g_assert_no_error(e);
+        g_autofree char *data = NULL;
+        gsize n;
+        g_assert_true(g_file_get_contents(path, &data, &n, NULL));
+        g_assert_true(g_str_has_prefix(data, pdf ? "%PDF-" : "\x89PNG"));
+        if (pdf) g_assert_cmpint(count(data, n, "/Type /Page\n") + count(data, n, "/Type /Page "), >=, 2);
+        g_unlink(path);
+    }
+    g_rmdir(dir);
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && g_str_has_suffix(argv[1], ".json")) {
         g_autofree char *text = NULL;
@@ -70,12 +103,17 @@ int main(int argc, char **argv) {
         a = ym_first(day_ym(today) - 3);
         b = ym_last(day_ym(today));
         g_autoptr(GError) e = NULL;
-        if (!pdf_report_render(s, argv[2], a, b, TRUE, today, &e)) { g_printerr("%s\n", e->message); return 1; }
+        /* .png ou -comprovante.pdf: a primeira despesa compartilhada */
+        gboolean pdf = g_str_has_suffix(argv[2], "-comprovante.pdf");
+        if ((pdf || g_str_has_suffix(argv[2], ".png")) && s->shared->len) {
+            if (!shared_receipt_write(s->shared->pdata[0], argv[2], pdf, &e)) { g_printerr("%s\n", e->message); return 1; }
+        } else if (!pdf_report_render(s, argv[2], a, b, TRUE, today, &e)) { g_printerr("%s\n", e->message); return 1; }
         app_state_free(s);
         return 0;
     }
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/pdf/empty", test_empty);
     g_test_add_func("/pdf/many-pages", test_many_pages);
+    g_test_add_func("/pdf/receipt", test_receipt);
     return g_test_run();
 }

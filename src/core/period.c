@@ -92,13 +92,16 @@ Pending period_pending(GPtrArray *txs) {
 }
 
 Cents period_cash_net(GPtrArray *txs) {
-    Cents n = 0;
+    Cents n = 0, goals = 0;
+    gboolean flow = FALSE;
     for (guint i = 0; i < txs->len; i++) {
         const Tx *t = txs->pdata[i];
-        if (tx_is_card(t)) continue;
-        n += t->kind == KIND_INCOME ? t->value : -t->value;
+        if (tx_is_card(t) || tx_is_transfer(t)) continue;
+        Cents v = t->kind == KIND_INCOME ? t->value : -t->value;
+        if (tx_is_goal(t)) goals += v;
+        else { n += v; flow = TRUE; }
     }
-    return n;
+    return flow ? n : goals;
 }
 
 /* ================================================================ comparação */
@@ -202,13 +205,20 @@ CalMonth *cal_build(const AppState *s, Ym ym, Day today) {
         for (guint i = 0; i < c->txs->len; i++) {
             const Tx *t = c->txs->pdata[i];
             if (tx_is_card(t)) c->marks |= MARK_CARD; /* compra no cartão: só na fatura */
-            else if (t->kind == KIND_INCOME) { c->income += t->value; c->marks |= MARK_INCOME; }
-            else { c->expense += t->value; c->marks |= tx_is_flow(t) ? MARK_EXPENSE : MARK_CARD; }
+            else if (tx_is_transfer(t)) continue; /* entre contas: aparece na lista do dia, sem entrar nem sair do total */
+            else {
+                gboolean in = t->kind == KIND_INCOME;
+                if (in) c->income += t->value;
+                else c->expense += t->value;
+                if (tx_is_goal(t)) { c->goals += in ? -t->value : t->value; c->marks |= MARK_GOAL; }
+                else { c->flow = TRUE; c->marks |= in ? MARK_INCOME : tx_is_flow(t) ? MARK_EXPENSE : MARK_CARD; }
+            }
             if (!t->paid && !tx_is_card(t) && t->date < today) c->overdue = TRUE;
         }
         for (guint i = 0; i < c->invoices->len; i++) {
             const InvoiceDue *v = &g_array_index(c->invoices, InvoiceDue, i);
             c->expense += v->amount;
+            c->flow = TRUE;
             c->marks |= MARK_CARD;
             if (v->overdue) c->overdue = TRUE;
         }
@@ -309,7 +319,7 @@ char *cal_describe(Day d, const CalDay *day, Day today, gboolean hide) {
         else g_string_append_printf(s, ", %d lançamentos", n);
         if (!hide && (day->income != 0 || day->expense != 0)) {
             char buf[40];
-            Cents net = cal_day_net(day);
+            Cents net = cal_day_shown(day);
             if (net > 0) g_string_append_printf(s, ", saldo do dia mais %s", money_format(net, buf));
             else if (net < 0) g_string_append_printf(s, ", saldo do dia menos %s", money_format(-net, buf));
             else g_string_append(s, ", saldo do dia zero");

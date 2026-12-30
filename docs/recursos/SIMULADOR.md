@@ -1,6 +1,6 @@
 # Simulador "E se…?"
 
-Fica em **Resumo › Simular meu dinheiro** e em **Meu dinheiro › Abrir simulação** (antes "Relatórios › E se…?", desde a versão 1.2.0 do Finan+ para Linux). Serve para testar uma decisão **antes** de tomá-la. **Nada é gravado**: as contas usam os seus lançamentos só para leitura, e os valores digitados somem ao fechar o diálogo. O selo "Só simulação: seus dados não mudam" fica sempre à vista.
+Fica em **Resumo › Simular meu dinheiro** e em **Meu dinheiro › Abrir simulação** (antes "Relatórios › E se…?", desde a versão 1.2.0 do Finan+ para Linux). Serve para testar uma decisão **antes** de tomá-la. **Seus dados não mudam**: as contas usam os seus lançamentos só para leitura, e os valores digitados somem ao fechar o diálogo, a não ser que você salve a simulação para rever depois. O selo "Só simulação: seus dados não mudam" fica sempre à vista.
 
 O código das contas está em `src/core/simulator.c` (testado em `tests/test_period.c`, com os mesmos casos do app Android e do Finan+ web). O diálogo está em `src/ui/simulator.c`. As regras são as mesmas do app Android 1.4.0 (`core/Simulator.kt`) e do Finan+ web 1.3.0 (`js/simulator.js`).
 
@@ -17,7 +17,7 @@ Todas as perguntas partem de **quanto entra, sai e sobra num mês típico**:
 
 | Pergunta | Você informa | O resultado mostra |
 |---|---|---|
-| **E se eu economizar…** | quanto guardar por mês e por quantos meses | total juntado; quanto sobra por mês hoje e guardando. Avisa quando o valor passa do que sobra |
+| **E se eu economizar…** | com quanto começar (opcional), quanto guardar por mês e por quantos meses | total juntado e se o valor cabe no seu mês. **Usar o que está livre** começa com o saldo de hoje menos as contas que ainda vencem no mês |
 | **Quanto tempo para comprar…** | o que é, preço, quanto já tem e quanto guardar por mês | meses até completar (arredondado para cima, começando no mês que vem), o mês em que você teria o valor, gráfico do valor juntado e duas alternativas (guardando o dobro e a metade por mês) |
 | **E se minha renda mudar…** | a mudança em % (ex.: −15) | nova renda, diferença por mês e no ano, quanto passa a sobrar (ou faltar) e se as contribuições mensais das metas em andamento ainda cabem |
 | **E se eu antecipar uma dívida…** | escolhe um parcelamento e o valor oferecido para quitar | o que falta pagar, a economia (diferença entre o que falta e o valor oferecido), a parcela que deixa de sair por mês e o saldo das contas depois de pagar |
@@ -34,9 +34,15 @@ Os resultados mudam enquanto você digita. **‹ E se…?** volta para as pergun
 
 Exemplo (o mesmo dos testes): um computador de R$ 4.500, guardando R$ 300 por mês a partir de novembro de 2026, fica completo em **15 meses, janeiro de 2028**.
 
-## Transformar em meta
+## Criar meta com isso
 
-Em **Economizar** e **Comprar**, o botão **Transformar em meta** fecha o simulador e abre o formulário de meta já preenchido (nome, valor-alvo e contribuição por mês). A meta só é criada se você salvar.
+Em **Economizar** e **Comprar**, o botão **Criar meta com isso** fecha o simulador e abre o formulário de meta já preenchido (nome, valor da meta, valor por mês e com quanto começar). A meta só é criada se você salvar.
+
+## Simulações salvas
+
+**Salvar para rever depois**, em Economizar e Comprar, guarda a simulação sem mexer em saldo, metas ou lançamentos. A lista fica em **E se…? › Simulações salvas** e diz se cada plano ainda cabe no que sobra num mês típico; se não couber, mostra quanto falta e um valor que caberia. **Rever** abre a simulação para mudar, **Criar meta** leva para o formulário de meta e a lixeira exclui, com confirmação. Cabem até 200.
+
+No backup elas ficam em `sims`, com os mesmos campos do app Android. Um backup sem esse campo abre como antes.
 
 ## Privacidade e acessibilidade
 

@@ -1,35 +1,41 @@
 /* Finan+ — Copyright (C) 2026 Juscelino Be
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Diálogo do simulador "E se…?" (aberto em Relatórios). Só lê os dados: nada aqui grava no estado.
+ * Diálogo do simulador "E se…?" (aberto em Resumo e em Meu dinheiro). Só faz contas: "Salvar para rever
+ * depois" guarda a simulação, sem mexer em saldo, metas ou lançamentos, e "Criar meta com isso" abre o formulário da meta.
  * As contas ficam em core/simulator.c (testadas); mesma tela do app Android 1.4.0 (SimulatorSheet.kt)
  * e do Finan+ web 1.3.0 (js/simsheet.js). Detalhes em SIMULADOR.md.
  */
 #include "pages.h"
+#include "ground.h"
+#include "theme.h"
 #include "widgets.h"
 #include "core/finance.h"
+#include "core/goals.h"
 #include "core/simulator.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-typedef enum { SC_HOME, SC_SAVE, SC_BUY, SC_INCOME, SC_DEBT } Scen;
+typedef enum { SC_HOME, SC_SAVE, SC_BUY, SC_INCOME, SC_DEBT, SC_SAVED } Scen;
 
 static const struct { const char *icon, *title, *sub, *head; } SCEN[] = {
     [SC_SAVE] = {"savings", "E se eu economizar…", "Ex.: R$ 200 por mês, por 12 meses", "E se eu economizar…?"},
     [SC_BUY] = {"shopping-bag", "Quanto tempo para comprar…", "Ex.: um computador de R$ 4.500", "Quanto tempo para comprar?"},
     [SC_INCOME] = {"work", "E se minha renda mudar…", "Ex.: diminuir 15% a partir do mês que vem", "E se minha renda mudar…?"},
     [SC_DEBT] = {"account-balance", "E se eu antecipar uma dívida…", "Parcelas que faltam, valor para quitar e quanto sobra", "E se eu antecipar uma dívida…?"},
+    [SC_SAVED] = {"history", "Simulações salvas", "", "Simulações salvas"},
 };
 
 /* o que foi digitado vale enquanto o diálogo está aberto (trocar de pergunta não apaga) */
 static struct {
     AdwDialog *dlg;
-    GtkWidget *title, *body, *out, *goal_btn, *share, *base_box;
+    GtkWidget *title, *body, *out, *goal_btn, *save_btn, *share, *base_box;
     Scen scen;
     int adjust; /* -1 = automático (aberto só sem histórico) */
     char *inc, *exp;
-    char *save_per, *save_months;
+    char *save_name, *save_start, *save_per, *save_months;
+    char *sim_id; /* simulação salva aberta para rever (NULL = nova) */
     char *buy_what, *buy_price, *buy_have, *buy_per;
     char *income_pct;
     char *debt_sel;
@@ -40,7 +46,8 @@ static void set_str(char **f, const char *v) { g_free(*f); *f = g_strdup(v ? v :
 
 static void state_reset(void) {
     set_str(&S.inc, ""); set_str(&S.exp, "");
-    set_str(&S.save_per, "200,00"); set_str(&S.save_months, "12");
+    g_clear_pointer(&S.sim_id, g_free);
+    set_str(&S.save_name, ""); set_str(&S.save_start, ""); set_str(&S.save_per, "200,00"); set_str(&S.save_months, "12");
     set_str(&S.buy_what, ""); set_str(&S.buy_price, ""); set_str(&S.buy_have, ""); set_str(&S.buy_per, "");
     set_str(&S.income_pct, "-15");
     g_clear_pointer(&S.debt_sel, g_free);
@@ -97,19 +104,17 @@ static GtkWidget *line(const char *label, const char *value, const char *cls) {
     GtkWidget *l = w_label_wrap(label, "fin-muted");
     gtk_widget_set_hexpand(l, TRUE);
     w_add(r, l);
-    GtkWidget *v = w_label(value, cls && *cls ? cls : "heading");
-    if (cls && *cls) gtk_widget_add_css_class(v, "heading");
+    GtkWidget *v = w_label(value, "fin-strong");
+    if (cls && *cls) gtk_widget_add_css_class(v, cls);
     gtk_label_set_ellipsize(GTK_LABEL(v), PANGO_ELLIPSIZE_NONE);
     w_add(r, v);
     return r;
 }
 
 static void result(GtkWidget *box, const char *big, const char *sentence, const char *cls) {
-    w_add(box, w_eyebrow("Resultado"));
-    GtkWidget *b = w_label(big, "fin-money-big");
-    if (cls) w_classes(b, cls);
-    w_add(box, b);
-    if (sentence) w_add(box, w_label_wrap(sentence, NULL));
+    GtkWidget *g = w_giant("Resultado", big, sentence, 44, FALSE);
+    if (cls) w_classes(g, cls);
+    w_add(box, g);
 }
 
 static void why_text(GtkWidget *box, const char *t) {
@@ -142,8 +147,9 @@ static void on_field(GtkEditable *e, gpointer p) {
 static GtkWidget *field(const char *label, char **value, const char *placeholder, int max, void (*on_change)(void)) {
     GtkWidget *b = w_vbox(4);
     gtk_widget_set_hexpand(b, TRUE);
-    w_add(b, w_label(label, "fin-muted caption"));
+    w_add(b, w_label(label, "fin-sub fin-small"));
     GtkWidget *e = gtk_entry_new();
+    gtk_widget_add_css_class(e, "fin-field");
     gtk_editable_set_text(GTK_EDITABLE(e), *value ? *value : "");
     if (placeholder) gtk_entry_set_placeholder_text(GTK_ENTRY(e), placeholder);
     if (max > 0) gtk_entry_set_max_length(GTK_ENTRY(e), max);
@@ -163,22 +169,16 @@ static void render(Scen sc);
 static void fill_base(GtkWidget *box) {
     w_clear(box);
     SimBase a, b = cur_base(&a);
-    g_autofree char *eb = a.months > 0 ? g_strdup_printf("Sua base · média dos últimos %d %s", a.months, a.months == 1 ? "mês" : "meses")
-                                       : g_strdup("Sua base");
-    w_add(box, w_eyebrow(eb));
+    Cents left = sim_base_left(b);
+    g_autofree char *eb = a.months > 0 ? g_strdup_printf("média dos últimos %d %s", a.months, a.months == 1 ? "mês" : "meses") : g_strdup("sem meses completos para calcular a média");
+    g_autofree char *lv = M(left < 0 ? -left : left), *in = M(b.income), *out = M(b.expense);
+    w_add(box, w_giant(left < 0 ? "Falta por mês, na sua base" : "Sobra por mês, na sua base", lv, eb, 56, FALSE));
     if (a.months == 0 && b.income == 0 && b.expense == 0)
         msg(box, "Ainda não há meses completos com valores realizados. Informe abaixo quanto entra e sai num mês típico.");
     GtkWidget *row = w_hbox(10);
     gtk_box_set_homogeneous(GTK_BOX(row), TRUE);
-    const char *labels[3] = {"Entra", "Sai", "Sobra"};
-    Cents vals[3] = {b.income, b.expense, sim_base_left(b)};
-    const char *cls[3] = {"fin-money-mid fin-green", "fin-money-mid fin-red", sim_base_left(b) < 0 ? "fin-money-mid fin-red" : "fin-money-mid fin-accent"};
-    for (int i = 0; i < 3; i++) {
-        GtkWidget *c = w_vbox(2);
-        w_add(c, w_label(labels[i], "fin-muted caption"));
-        w_add(c, w_money(vals[i], cls[i]));
-        w_add(row, c);
-    }
+    w_add(row, w_stat("arrow-upward", "green", "Entra", in, NULL));
+    w_add(row, w_stat("arrow-downward", "red", "Sai", out, NULL));
     w_add(box, row);
     if (a.months >= 1 && a.months <= 2) {
         g_autofree char *t = g_strdup_printf("Pouco histórico: a média usa só %d %s. Os resultados são aproximados.", a.months, a.months == 1 ? "mês" : "meses");
@@ -197,12 +197,13 @@ static void toggle_adjust(gpointer u) {
 static void go_scen(gpointer sc) { render((Scen)GPOINTER_TO_INT(sc)); }
 
 static GtkWidget *scen_row(Scen sc) {
-    GtkWidget *btn = w_button(SCEN[sc].title, NULL, "fin-row", go_scen, GINT_TO_POINTER(sc), NULL);
+    static const char *const TONE[] = {[SC_SAVE] = "green", [SC_BUY] = "accent", [SC_INCOME] = "orange", [SC_DEBT] = "red"};
+    GtkWidget *btn = w_button(SCEN[sc].title, NULL, "fin-line", go_scen, GINT_TO_POINTER(sc), NULL);
     GtkWidget *row = w_hbox(12);
-    w_add(row, w_icon(SCEN[sc].icon, 22));
+    w_add(row, w_icon_tile(SCEN[sc].icon, TONE[sc], FALSE));
     GtkWidget *t = w_vbox(1);
     gtk_widget_set_hexpand(t, TRUE);
-    w_add(t, w_label(SCEN[sc].title, "heading"));
+    w_add(t, w_label(SCEN[sc].title, "fin-item"));
     w_add(t, w_label_wrap(SCEN[sc].sub, "fin-muted caption"));
     w_add(row, t);
     w_add(row, w_icon("chevron-right", 20));
@@ -211,13 +212,14 @@ static GtkWidget *scen_row(Scen sc) {
 }
 
 static void home_body(GtkWidget *c) {
-    w_add(c, w_label_wrap("Teste decisões antes de tomá-las.", "fin-muted"));
+    w_add(c, w_label_wrap("Teste decisões antes de tomá-las.", "fin-sub"));
     w_add(c, safe_badge());
-    S.base_box = w_card("fin-flat");
+    S.base_box = w_vbox(12);
+    gtk_widget_add_css_class(S.base_box, "fin-over");
     fill_base(S.base_box);
     w_add(c, S.base_box);
     gboolean open = adjust_open();
-    GtkWidget *adj = w_button(open ? "Ocultar ajuste da base" : "Ajustar a base", NULL, "flat fin-link", toggle_adjust, NULL, NULL);
+    GtkWidget *adj = w_button(open ? "Ocultar ajuste da base" : "Ajustar a base", "tune", "fin-white", toggle_adjust, NULL, NULL);
     gtk_widget_set_halign(adj, GTK_ALIGN_START);
     gtk_accessible_update_state(GTK_ACCESSIBLE(adj), GTK_ACCESSIBLE_STATE_EXPANDED, open, -1);
     w_add(c, adj);
@@ -232,8 +234,25 @@ static void home_body(GtkWidget *c) {
         w_add(c, two);
         w_add(c, w_label_wrap("Vazio = usa a média. Vale só para esta simulação.", "fin-muted caption"));
     }
-    w_add(c, w_label("Escolha uma pergunta", "heading"));
-    for (Scen sc = SC_SAVE; sc <= SC_DEBT; sc++) w_add(c, scen_row(sc));
+    GtkWidget *q = w_card(NULL);
+    w_add(q, w_title("Escolha uma pergunta"));
+    for (Scen sc = SC_SAVE; sc <= SC_DEBT; sc++) {
+        if (sc != SC_SAVE) w_add(q, w_sep());
+        w_add(q, scen_row(sc));
+    }
+    w_add(c, q);
+    guint n = APP->state->sims->len;
+    if (!n) return;
+    GtkWidget *sv = w_button(NULL, NULL, "fin-row fin-block", go_scen, GINT_TO_POINTER(SC_SAVED), NULL), *row = w_hbox(12), *t = w_vbox(1);
+    g_autofree char *cnt = plural((int)n, "simulação", "simulações");
+    w_add(row, w_icon_tile("history", "gray", FALSE));
+    gtk_widget_set_hexpand(t, TRUE);
+    w_add(t, w_label("Simulações salvas", "fin-item"));
+    w_add(t, w_label(cnt, "fin-muted caption"));
+    w_add(row, t);
+    w_add(row, w_icon("chevron-right", 20));
+    gtk_button_set_child(GTK_BUTTON(sv), row);
+    w_add(c, sv);
 }
 
 /* ---------------------------------------------------------------- resultados */
@@ -249,45 +268,193 @@ static const SimDebt *cur_debt(GPtrArray *debts) {
     return debts->pdata[0];
 }
 
+/* o que está digitado em Economizar (start pode ser zero); FALSE se falta o valor ou o prazo */
+static gboolean save_values(Cents *start, Cents *per, int *months) {
+    Cents st = 0;
+    if (S.save_start && *S.save_start) money_parse(S.save_start, &st);
+    *start = MAX(0, st);
+    return pos_money(S.save_per, per) && int_in(S.save_months, 1, 600, months);
+}
+
+/* o mesmo em Comprar; [have] já é menor que o preço ou zero */
+static gboolean buy_values(Cents *price, Cents *have, Cents *per) {
+    *have = 0;
+    if (S.buy_have && *S.buy_have) money_parse(S.buy_have, have);
+    *have = MAX(0, *have);
+    return pos_money(S.buy_price, price) && pos_money(S.buy_per, per);
+}
+
 static void transform_goal(gpointer u) {
     (void)u;
-    Cents v, pr, pm = 0;
-    if (S.scen == SC_SAVE && pos_money(S.save_per, &v)) {
-        int n;
-        if (!int_in(S.save_months, 1, 600, &n)) n = 12;
+    Cents st, v, pr;
+    int n;
+    if (S.scen == SC_SAVE && save_values(&st, &v, &n)) {
+        g_autofree char *name = g_strstrip(g_strdup(S.save_name));
         adw_dialog_close(S.dlg);
-        editor_goal_pre(NULL, "Reserva", v * n, v);
-    } else if (S.scen == SC_BUY && pos_money(S.buy_price, &pr) && money_parse(S.buy_per, &pm) && pm > 0) {
+        editor_goal_pre(NULL, name, st + v * n, v, st);
+    } else if (S.scen == SC_BUY && buy_values(&pr, &st, &v)) {
         g_autofree char *name = g_strstrip(g_strdup(S.buy_what));
         adw_dialog_close(S.dlg);
-        editor_goal_pre(NULL, *name ? name : "Compra", pr, pm);
+        editor_goal_pre(NULL, *name ? name : "Compra", pr, v, st < pr ? st : 0);
     }
 }
 
-static void update_save(GtkWidget *o, SimBase b) {
-    Cents v;
+/* "Salvar para rever depois": cria a simulação ou atualiza a que está aberta */
+static void save_sim(gpointer u) {
+    (void)u;
+    Cents st, v, target;
     int n;
-    gboolean okv = pos_money(S.save_per, &v), okn = int_in(S.save_months, 1, 600, &n);
-    gtk_widget_set_visible(S.goal_btn, okv);
-    if (!okv || !okn) { msg(o, "Informe o valor por mês e por quantos meses."); return; }
+    gboolean buy = S.scen == SC_BUY;
+    if (buy) {
+        SimBuy r;
+        if (!buy_values(&target, &st, &v) || !sim_buy(target, st, v, APP->today, &r)) return;
+        n = r.months;
+    } else {
+        if (!save_values(&st, &v, &n)) return;
+        target = st + v * n;
+    }
+    OpErr e;
+    if (!ops_save_simulation(APP->state, S.sim_id, buy ? S.buy_what : S.save_name, st, v, n, target, buy, APP->today, &e)) { dlg_notice(e.title, e.msg); return; }
+    app_commit();
+    app_toast(S.sim_id ? "Mudanças salvas" : "Simulação salva");
+    g_clear_pointer(&S.sim_id, g_free);
+    render(SC_SAVED);
+}
+
+/* o nome dado pela pessoa; vazio quando é o automático, que não serve para uma meta */
+static const char *own_name(const Simulation *x) {
+    g_autofree char *a = simulation_auto_name(x->per, x->buy);
+    return strcmp(a, x->name) ? x->name : "";
+}
+
+static void review_sim(gpointer id) {
+    const Simulation *x = app_simulation(APP->state, id);
+    if (!x) return;
+    char b[32];
+    set_str(&S.sim_id, x->id);
+    if (x->buy) {
+        set_str(&S.buy_what, own_name(x));
+        set_str(&S.buy_price, money_input(x->target, b));
+        set_str(&S.buy_have, x->start > 0 ? money_input(x->start, b) : "");
+        set_str(&S.buy_per, money_input(x->per, b));
+    } else {
+        g_autofree char *m = g_strdup_printf("%d", x->months);
+        set_str(&S.save_name, own_name(x));
+        set_str(&S.save_start, x->start > 0 ? money_input(x->start, b) : "");
+        set_str(&S.save_per, money_input(x->per, b));
+        set_str(&S.save_months, m);
+    }
+    render(x->buy ? SC_BUY : SC_SAVE);
+}
+
+static void sim_to_goal(gpointer id) {
+    const Simulation *x = app_simulation(APP->state, id);
+    if (!x) return;
+    g_autofree char *name = g_strdup(own_name(x));
+    Cents target = x->target, per = x->per, start = x->start < x->target ? x->start : 0;
+    adw_dialog_close(S.dlg);
+    editor_goal_pre(NULL, *name ? name : x->buy ? "Compra" : "", target, per, start);
+}
+
+static void delete_sim_ok(gpointer id) {
+    ops_delete_simulation(APP->state, id);
+    app_commit();
+    app_toast("Simulação excluída");
+    if (S.dlg) render(SC_SAVED);
+}
+
+static void delete_sim(gpointer id) {
+    const Simulation *x = app_simulation(APP->state, id);
+    if (!x) return;
+    g_autofree char *m = g_strdup_printf("%s: some da lista e não dá para desfazer. Seu saldo, suas metas e seus lançamentos continuam iguais.", x->name);
+    dlg_confirm("Excluir esta simulação?", m, "Excluir", TRUE, delete_sim_ok, g_strdup(id), g_free);
+}
+
+/* simulações salvas: cada uma diz se ainda cabe no mês de hoje */
+static void saved_body(GtkWidget *c) {
+    const AppState *s = APP->state;
+    if (!s->sims->len) { GtkWidget *k = w_card(NULL); w_add(k, w_label("Nenhuma simulação salva.", "fin-muted")); w_add(c, k); return; }
+    w_add(c, w_label_wrap("O app confere se cada plano ainda cabe no seu mês.", "fin-sub"));
+    SimBase b = cur_base(NULL);
+    gboolean none = b.income == 0 && b.expense == 0;
+    for (guint i = 0; i < s->sims->len; i++) {
+        const Simulation *x = s->sims->pdata[i];
+        SimFit f = sim_fit(b, x);
+        GtkWidget *k = w_card(NULL), *top = w_hbox(8), *t = w_vbox(0);
+        gtk_widget_set_hexpand(t, TRUE);
+        g_autofree char *mo = br_month_year(day_ym(x->created)), *when = g_strdup_printf("%d de %s", day_dom(x->created), mo);
+        w_add(t, w_label_wrap(x->name, "fin-strong"));
+        w_add(t, w_label(when, "fin-muted caption"));
+        w_add(top, t);
+        GtkWidget *del = w_button(NULL, "delete", "flat circular", delete_sim, g_strdup(x->id), g_free);
+        g_autofree char *dt = g_strdup_printf("Excluir a simulação %s", x->name);
+        gtk_widget_set_tooltip_text(del, dt);
+        w_a11y_name_from_tooltip(del);
+        gtk_widget_set_valign(del, GTK_ALIGN_START);
+        w_add(top, del);
+        w_add(k, top);
+        w_add(k, w_money(x->target, "fin-value"));
+        gtk_label_set_xalign(GTK_LABEL(gtk_widget_get_last_child(k)), 0);
+        g_autofree char *pv = M(x->per), *pm = plural(x->months, "mês", "meses"), *sv = M(x->start);
+        g_autofree char *plan = g_strdup_printf("%s por mês, por %s%s%s", pv, pm, x->start > 0 ? ", começando com " : "", x->start > 0 ? sv : "");
+        w_add(k, w_label_wrap(plan, "fin-muted"));
+        g_autofree char *sp = M(f.spare), *ms = M(f.missing), *al = M(f.alt), *am = plural(f.alt_months, "mês", "meses");
+        g_autofree char *say = none ? g_strdup("Ainda não há um mês completo para dizer se cabe.")
+            : f.ok ? g_strdup_printf("Cabe no seu mês. Hoje sobram %s por mês.", sp)
+            : f.alt > 0 ? g_strdup_printf("Não cabe no seu mês de hoje: faltam %s. Com %s por mês, leva %s.", ms, al, am)
+                        : g_strdup_printf("Não cabe no seu mês de hoje: faltam %s.", ms);
+        GtkWidget *fit = w_label_wrap(say, NULL);
+        w_classes(fit, none ? "fin-fit" : f.ok ? "fin-fit green" : "fin-fit orange");
+        w_add(k, fit);
+        GtkWidget *btns = w_hbox(8);
+        w_add(btns, w_button("Rever", NULL, "fin-pill", review_sim, g_strdup(x->id), g_free));
+        w_add(btns, w_button("Criar meta", "flag", "fin-pill", sim_to_goal, g_strdup(x->id), g_free));
+        w_add(k, btns);
+        w_add(c, k);
+    }
+}
+
+/* começa com o dinheiro que está livre hoje (ou desfaz) */
+static void use_spare(gpointer u) {
+    (void)u;
+    Cents spare = goal_spare_total(APP->state, APP->today), st = 0;
+    if (S.save_start && *S.save_start) money_parse(S.save_start, &st);
+    char b[32];
+    set_str(&S.save_start, st == spare ? "" : money_input(spare, b));
+    render(SC_SAVE);
+}
+
+static void update_save(GtkWidget *o, SimBase b) {
+    Cents st, v;
+    int n;
+    gboolean ok = save_values(&st, &v, &n);
+    gtk_widget_set_visible(S.goal_btn, ok);
+    gtk_widget_set_visible(S.save_btn, ok);
+    if (!ok) { msg(o, "Informe o valor por mês e por quantos meses."); return; }
     SimSave r = sim_save(b, v, n);
-    g_autofree char *tot = M(r.total), *pl = plural(n, "mês", "meses");
-    g_autofree char *sent = g_strdup_printf("juntados em %s.", pl);
+    g_autofree char *tot = M(st + r.total), *pl = plural(n, "mês", "meses");
+    g_autofree char *sent = g_strdup_printf("em %s.", pl);
     result(o, tot, sent, "fin-accent");
-    g_autofree char *left = M(sim_base_left(b)), *vv = M(v), *nl = M(r.new_left);
+    g_autofree char *left = M(sim_base_left(b)), *vv = M(v), *nl = M(r.new_left < 0 ? -r.new_left : r.new_left), *sv = M(st);
+    gboolean none = b.income == 0 && b.expense == 0;
+    g_autofree char *fit = none ? g_strdup("Ainda não há um mês completo para dizer se cabe.")
+        : r.new_left >= 0 ? g_strdup_printf("Cabe no seu mês: ainda sobram %s.", nl) : g_strdup_printf("Não cabe no seu mês: faltam %s.", nl);
+    w_add(o, w_label_wrap(fit, none ? "fin-muted" : r.new_left >= 0 ? NULL : "fin-red fin-strong"));
     w_add(o, line("Sobra por mês hoje", left, NULL));
-    g_autofree char *lab = g_strdup_printf("Sobra por mês guardando %s", vv);
-    w_add(o, line(lab, nl, r.new_left < 0 ? "fin-red" : NULL));
-    if (r.over_left) w_add(o, w_label_wrap("Esse valor é maior do que sobra por mês: faltaria dinheiro para as despesas de sempre.", "fin-red caption"));
     const int ks[3] = {6, 12, 24};
     for (int i = 0; i < 3; i++) {
         if (ks[i] == n) continue;
         g_autofree char *l = g_strdup_printf("Em %d meses", ks[i]);
-        g_autofree char *x = M(v * ks[i]);
+        g_autofree char *x = M(st + v * ks[i]);
         w_add(o, line(l, x, NULL));
     }
-    g_autofree char *why = g_strdup_printf("Conta: %s × %d meses. Não considera rendimento: o Finan+ não sabe quanto o dinheiro guardado renderia.", vv, n);
+    g_autofree char *why = g_strdup_printf("Conta: %s%s%s × %d meses. Não considera rendimento: o Finan+ não sabe quanto o dinheiro guardado renderia.",
+                                           st > 0 ? sv : "", st > 0 ? " + " : "", vv, n);
     why_text(o, why);
+}
+
+static GdkRGBA rgba_of(guint32 c, float a) {
+    return (GdkRGBA){((c >> 16) & 255) / 255.0f, ((c >> 8) & 255) / 255.0f, (c & 255) / 255.0f, a};
 }
 
 static void draw_buy(GtkDrawingArea *a, cairo_t *cr, int w, int h, gpointer p) {
@@ -295,9 +462,10 @@ static void draw_buy(GtkDrawingArea *a, cairo_t *cr, int w, int h, gpointer p) {
     int bars = GPOINTER_TO_INT(p);
     if (bars <= 0) return;
     double gap = 2, bw = MAX(2.0, (w - gap * (bars - 1)) / bars);
+    const FinPalette *pal = theme_palette();
     GdkRGBA acc, done;
-    gdk_rgba_parse(&acc, "rgba(66,105,216,0.45)");
-    gdk_rgba_parse(&done, "rgb(46,125,50)");
+    acc = rgba_of(pal->accent, 0.45f);
+    done = rgba_of(pal->green, 1);
     for (int i = 0; i < bars; i++) {
         double hh = h * (0.12 + 0.88 * (i + 1) / bars);
         gdk_cairo_set_source_rgba(cr, i == bars - 1 ? &done : &acc);
@@ -321,6 +489,8 @@ static void update_buy(GtkWidget *o, SimBase b) {
         gtk_label_set_text(GTK_LABEL(S.share), t ? t : "");
     }
     gtk_widget_set_visible(S.goal_btn, okp && pm > 0);
+    SimBuy k;
+    gtk_widget_set_visible(S.save_btn, okp && pm > 0 && sim_buy(pr, hv, pm, APP->today, &k) && k.months >= 1 && k.months <= 600);
     if (!okp) { msg(o, "Informe o preço."); return; }
     SimBuy r;
     if (!sim_buy(pr, hv, pm, APP->today, &r)) { msg(o, "Informe quanto dá para guardar por mês."); return; }
@@ -350,6 +520,7 @@ static void update_buy(GtkWidget *o, SimBase b) {
 
 static void update_income(GtkWidget *o, SimBase b) {
     gtk_widget_set_visible(S.goal_btn, FALSE);
+    gtk_widget_set_visible(S.save_btn, FALSE);
     g_autofree char *raw = g_strstrip(g_strdup(S.income_pct ? S.income_pct : ""));
     for (char *p = raw; *p; p++) if (*p == ',') *p = '.';
     g_autoptr(GRegex) re = g_regex_new("^[-+]?\\d+(\\.\\d+)?$", 0, 0, NULL);
@@ -380,6 +551,7 @@ static void update_income(GtkWidget *o, SimBase b) {
 
 static void update_debt(GtkWidget *o) {
     gtk_widget_set_visible(S.goal_btn, FALSE);
+    gtk_widget_set_visible(S.save_btn, FALSE);
     g_autoptr(GPtrArray) debts = sim_debts(APP->state, APP->today);
     const SimDebt *d = cur_debt(debts);
     if (!d) {
@@ -390,7 +562,7 @@ static void update_debt(GtkWidget *o) {
     char buf[32];
     Cents pay;
     if (!pos_money(typed ? typed : money_input(d->left, buf), &pay)) { msg(o, "Informe o valor para quitar."); return; }
-    SimPayoff r = sim_payoff(d, pay, current_balance(APP->state));
+    SimPayoff r = sim_payoff(d, pay, current_balance(APP->state)); /* todas as contas: qualquer uma pode pagar */
     g_autofree char *saved = M(r.saved), *pl = plural(r.months, "parcela", "parcelas");
     g_autofree char *sent = g_strdup_printf("a menos do que pagar as %s.", pl);
     if (r.saved > 0) result(o, saved, sent, "fin-green");
@@ -438,10 +610,36 @@ static void on_debt_pay(GtkEditable *e, gpointer u) {
 
 static void form_for(GtkWidget *c) {
     switch (S.scen) {
-    case SC_SAVE:
-        w_add(c, field("Guardar por mês (R$)", &S.save_per, "Ex.: 200,00", 20, update));
+    case SC_SAVE: {
+        w_add(c, field("Para quê? (opcional)", &S.save_name, "Ex.: Computador", 40, update));
+        GtkWidget *two = w_hbox(10);
+        gtk_box_set_homogeneous(GTK_BOX(two), TRUE);
+        w_add(two, field("Começar com (R$)", &S.save_start, "0,00", 20, update));
+        w_add(two, field("Guardar por mês (R$)", &S.save_per, "Ex.: 200,00", 20, update));
+        w_add(c, two);
         w_add(c, field("Por quantos meses", &S.save_months, NULL, 3, update));
+        /* o saldo de hoje sem o que ainda vai sair neste mês: dá para usar sem faltar para as contas */
+        Cents spare = goal_spare_total(APP->state, APP->today), st = 0;
+        if (S.save_start && *S.save_start) money_parse(S.save_start, &st);
+        if (spare <= 0) { w_add(c, w_label_wrap("As contas deste mês usam todo o saldo de hoje.", "fin-sub caption")); break; }
+        g_autoptr(AppState) view = home_view(APP->state);
+        Cents bal = current_balance(view);
+        gboolean on = st == spare;
+        GtkWidget *b = w_button_role(GTK_ACCESSIBLE_ROLE_TOGGLE_BUTTON, NULL, NULL, on ? "fin-row fin-block fin-sim-on" : "fin-row fin-block", use_spare, NULL, NULL);
+        gtk_accessible_update_state(GTK_ACCESSIBLE(b), GTK_ACCESSIBLE_STATE_PRESSED, on ? GTK_ACCESSIBLE_TRISTATE_TRUE : GTK_ACCESSIBLE_TRISTATE_FALSE, -1);
+        GtkWidget *row = w_hbox(12), *t = w_vbox(0);
+        gtk_widget_set_hexpand(t, TRUE);
+        g_autofree char *mb = M(bal), *mp = M(bal - spare);
+        g_autofree char *sub = bal > spare ? g_strdup_printf("Saldo de %s menos %s de contas a pagar", mb, mp) : g_strdup("Seu saldo de hoje, sem contas a pagar neste mês");
+        w_add(row, w_icon_tile(on ? "check" : "account-balance-wallet", on ? "accent" : "green", FALSE));
+        w_add(t, w_label("Usar o que está livre", "fin-item"));
+        w_add(t, w_label_wrap(sub, "fin-muted caption"));
+        w_add(row, t);
+        w_add(row, w_money(spare, NULL));
+        gtk_button_set_child(GTK_BUTTON(b), row);
+        w_add(c, b);
         break;
+    }
     case SC_BUY: {
         w_add(c, field("O que", &S.buy_what, "Ex.: Computador", 40, update));
         GtkWidget *two = w_hbox(10);
@@ -461,29 +659,33 @@ static void form_for(GtkWidget *c) {
         g_autoptr(GPtrArray) debts = sim_debts(APP->state, APP->today);
         const SimDebt *d = cur_debt(debts);
         if (!d) break;
-        w_add(c, w_label("Qual parcelamento", "heading"));
+        GtkWidget *dc = w_card(NULL);
+        w_add(dc, w_title("Qual parcelamento"));
+        w_add(c, dc);
         for (guint i = 0; i < debts->len; i++) {
             const SimDebt *x = debts->pdata[i];
             gboolean on = !strcmp(x->group_id, d->group_id);
-            GtkWidget *btn = w_button(x->name, NULL, on ? "fin-row fin-sim-on" : "fin-row", pick_debt, g_strdup(x->group_id), g_free);
-            GtkWidget *row = w_hbox(10);
-            GtkWidget *t = w_vbox(1);
+            GtkWidget *btn = w_button(x->name, NULL, on ? "fin-line fin-sim-on" : "fin-line", pick_debt, g_strdup(x->group_id), g_free);
+            GtkWidget *row = w_hbox(12);
+            w_add(row, w_icon_tile(on ? "check" : "account-balance", on ? "accent" : "red", on));
+            GtkWidget *t = w_vbox(0);
             gtk_widget_set_hexpand(t, TRUE);
-            w_add(t, w_label(x->name, "heading"));
+            w_add(t, w_label(x->name, "fin-item"));
             g_autofree char *pl = plural(x->remaining, "parcela restante", "parcelas restantes"), *pv = M(x->parcel);
             g_autofree char *sub = g_strdup_printf("%s de %s%s", pl, pv, x->card ? " · cartão" : "");
             w_add(t, w_label(sub, "fin-muted caption"));
             w_add(row, t);
-            w_add(row, w_money(x->left, "heading"));
+            w_add(row, w_money(x->left, NULL));
             gtk_button_set_child(GTK_BUTTON(btn), row);
             gtk_accessible_update_state(GTK_ACCESSIBLE(btn), GTK_ACCESSIBLE_STATE_CHECKED, on ? GTK_ACCESSIBLE_TRISTATE_TRUE : GTK_ACCESSIBLE_TRISTATE_FALSE, -1);
-            w_add(c, btn);
+            w_add(dc, btn);
         }
         const char *typed = g_hash_table_lookup(S.debt_pay, d->group_id);
         char buf[32];
         GtkWidget *b = w_vbox(4);
-        w_add(b, w_label("Valor para quitar hoje (R$)", "fin-muted caption"));
+        w_add(b, w_label("Valor para quitar hoje (R$)", "fin-sub fin-small"));
         GtkWidget *e = gtk_entry_new();
+        gtk_widget_add_css_class(e, "fin-field");
         gtk_editable_set_text(GTK_EDITABLE(e), typed ? typed : money_input(d->left, buf));
         gtk_entry_set_max_length(GTK_ENTRY(e), 20);
         gtk_accessible_update_property(GTK_ACCESSIBLE(e), GTK_ACCESSIBLE_PROPERTY_LABEL, "Valor para quitar hoje", -1);
@@ -498,37 +700,38 @@ static void form_for(GtkWidget *c) {
     }
 }
 
-static void go_home(gpointer u) { (void)u; render(SC_HOME); }
+static void go_home(gpointer u) { (void)u; g_clear_pointer(&S.sim_id, g_free); render(SC_HOME); }
 
 static void render(Scen sc) {
     S.scen = sc;
-    S.out = S.goal_btn = S.share = S.base_box = NULL;
+    S.out = S.goal_btn = S.save_btn = S.share = S.base_box = NULL;
     w_clear(S.body);
     adw_dialog_set_title(S.dlg, sc == SC_HOME ? "E se…?" : SCEN[sc].head);
     if (sc == SC_HOME) { home_body(S.body); return; }
-    GtkWidget *back = w_button(NULL, NULL, "flat fin-link", go_home, NULL, NULL);
-    GtkWidget *br = w_hbox(2);
-    w_add(br, w_icon("chevron-left", 20));
-    w_add(br, gtk_label_new("E se…?"));
-    gtk_button_set_child(GTK_BUTTON(back), br);
+    GtkWidget *back = w_button("E se…?", "chevron-left", "fin-white", go_home, NULL, NULL);
     gtk_widget_set_halign(back, GTK_ALIGN_START);
     gtk_widget_set_tooltip_text(back, "Voltar para as perguntas");
     w_add(S.body, back);
+    if (sc == SC_SAVED) { saved_body(S.body); return; }
     w_add(S.body, safe_badge());
     form_for(S.body);
-    S.out = w_card("fin-flat");
+    S.out = w_card(NULL);
     gtk_accessible_update_property(GTK_ACCESSIBLE(S.out), GTK_ACCESSIBLE_PROPERTY_LABEL, "Resultado da simulação", -1);
     w_add(S.body, S.out);
-    S.goal_btn = w_button("Transformar em meta", "flag", "suggested-action pill", transform_goal, NULL, NULL);
-    gtk_widget_set_halign(S.goal_btn, GTK_ALIGN_CENTER);
-    w_add(S.body, S.goal_btn);
+    GtkWidget *btns = w_wrap(8);
+    gtk_widget_set_halign(btns, GTK_ALIGN_CENTER);
+    S.goal_btn = w_button("Criar meta com isso", "flag", "suggested-action", transform_goal, NULL, NULL);
+    S.save_btn = w_button(S.sim_id ? "Salvar mudanças" : "Salvar para rever depois", NULL, "fin-white", save_sim, NULL, NULL);
+    w_add(btns, S.goal_btn);
+    w_add(btns, S.save_btn);
+    w_add(S.body, btns);
     update();
 }
 
 static void on_closed(AdwDialog *d, gpointer u) {
     (void)d; (void)u;
     S.dlg = NULL;
-    S.body = S.out = S.goal_btn = S.share = S.base_box = NULL;
+    S.body = S.out = S.goal_btn = S.save_btn = S.share = S.base_box = NULL;
 }
 
 void simulator_open(void) {
@@ -549,7 +752,7 @@ void simulator_open(void) {
     gtk_widget_set_margin_bottom(S.body, 20);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), S.body);
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), sw);
-    adw_dialog_set_child(S.dlg, tv);
+    adw_dialog_set_child(S.dlg, fin_ground_new(tv, GROUND_SHEET, GROUND_BASE));
     g_signal_connect(S.dlg, "closed", G_CALLBACK(on_closed), NULL);
     render(SC_HOME);
     adw_dialog_present(S.dlg, GTK_WIDGET(APP->window));

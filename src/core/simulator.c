@@ -28,6 +28,13 @@ SimSave sim_save(SimBase base, Cents per_month, int months) {
     return (SimSave){per_month, months, per_month * months, left - per_month, per_month > left};
 }
 
+SimFit sim_fit(SimBase base, const Simulation *x) {
+    Cents left = sim_base_left(base);
+    if (x->per <= left) return (SimFit){TRUE, left, 0, 0, 0};
+    Cents alt = left >= 5000 ? left / 5000 * 5000 : 0;
+    return (SimFit){FALSE, left, x->per - left, alt, alt > 0 ? (int)((MAX(0, x->target - x->start) + alt - 1) / alt) : 0};
+}
+
 gboolean sim_buy(Cents price, Cents have, Cents per_month, Day today, SimBuy *out) {
     Cents missing = MAX(0, price - have);
     if (missing == 0) { *out = (SimBuy){0, 0, day_ym(today)}; return TRUE; }

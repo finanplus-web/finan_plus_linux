@@ -1,0 +1,383 @@
+/* Finan+ — Copyright (C) 2026 Juscelino Be
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Folha de estilo do visual "Saldo gigante" (docs/design/SALDO-GIGANTE.md). src/ui/theme.c troca cada $nome
+ * pela cor do tema escolhido (src/ui/palettes.h); nenhuma cor é escrita direto aqui.
+ */
+
+/* ------------------------------------------------------------------ cores nomeadas do libadwaita */
+@define-color window_bg_color $bg;
+@define-color window_fg_color $text;
+@define-color view_bg_color $solid;
+@define-color view_fg_color $text;
+@define-color headerbar_bg_color $bg;
+@define-color headerbar_fg_color $text;
+@define-color headerbar_backdrop_color $bg;
+@define-color sidebar_bg_color $surface;
+@define-color sidebar_fg_color $text;
+@define-color sidebar_backdrop_color $surface;
+@define-color card_bg_color $surface;
+@define-color card_fg_color $text;
+@define-color dialog_bg_color $sheet;
+@define-color dialog_fg_color $text;
+@define-color popover_bg_color $solid;
+@define-color popover_fg_color $text;
+@define-color accent_bg_color $accent;
+@define-color accent_fg_color $on_accent;
+@define-color accent_color $accent_strong;
+@define-color destructive_bg_color $red;
+@define-color destructive_fg_color $on_accent;
+@define-color destructive_color $red;
+@define-color success_color $green;
+@define-color error_color $red;
+
+/* ------------------------------------------------------------------ janela e topo */
+window.background { background-color: $bg; color: $text; }
+headerbar { background: none; background-image: none; box-shadow: none; border: none; color: $text; }
+.fin-main-bar { min-height: 60px; padding: 0 12px 0 18px; }
+.fin-side-bar { min-height: 60px; padding: 0 12px; }
+.fin-main-bar.compact { padding: 0 4px 0 6px; }
+.fin-main-bar.compact button.fin-top { padding: 6px 9px; }
+.fin-main-bar.compact .fin-toolpill button { min-width: 32px; }
+windowcontrols > button { min-width: 30px; min-height: 30px; padding: 0; margin: 0 1px; background: none; }
+windowcontrols > button > image { background-color: $inset; color: $text; border-radius: 99px; padding: 7px; min-width: 16px; min-height: 16px; }
+.fin-main-bar.compact windowcontrols > button { min-width: 26px; }
+.fin-main-bar.compact windowcontrols > button > image { padding: 5px; }
+windowcontrols > button:hover > image { background-color: $surface; }
+.fin-side { background-color: transparent; }
+.fin-brand { font-size: 1.16em; font-weight: 700; }
+
+/* botões da barra lateral */
+.navigation-sidebar { background-color: transparent; padding: 0; }
+.navigation-sidebar > row { background-color: transparent; border-radius: 99px; margin: 2px 12px; padding: 0 16px; min-height: 46px; box-shadow: none; }
+.navigation-sidebar > row label { color: $soft; font-weight: 500; }
+.navigation-sidebar > row image { color: $soft; }
+.navigation-sidebar > row:hover { background-color: $inset; }
+.navigation-sidebar > row:selected, .navigation-sidebar > row:selected:hover { background-color: $nav_on; color: $nav_ink; }
+.navigation-sidebar > row:selected label, .navigation-sidebar > row:selected:hover label { color: $nav_ink; font-weight: 600; }
+.navigation-sidebar > row:selected image { color: $nav_ink; }
+.navigation-sidebar.fin-rail > row { margin: 2px 12px; padding: 0; }
+.navigation-sidebar.fin-rail > row > box { margin-left: 0; margin-right: 0; }
+.fin-sidebar-total { background-color: $surface; border-radius: 22px; padding: 14px 18px; margin: 12px; }
+
+/* ------------------------------------------------------------------ texto */
+.fin-page-title { font-size: 2.18em; font-weight: 700; letter-spacing: -0.02em; }
+.fin-title { font-size: 1.09em; font-weight: 700; }
+.fin-eyebrow { font-size: 0.86em; font-weight: 600; color: $muted; }
+.fin-muted { color: $muted; }
+.fin-sub { color: $soft; }
+.fin-small, .caption { font-size: 0.86em; }
+.fin-green { color: $green; }
+.fin-red { color: $red; }
+.fin-accent { color: $accent_strong; }
+.fin-purple { color: $card; }
+.fin-gold { color: $goal; }
+.fin-late { color: $red; font-weight: 700; }
+.fin-strong { font-weight: 700; }
+.fin-item { font-weight: 500; }
+.fin-mono { font-family: monospace; font-size: 0.85em; }
+/* em cima dos fundos coloridos, os tons fortes (contraste de pelo menos 4,5:1) */
+.fin-inset .fin-green, .fin-over .fin-green { color: $green_strong; }
+.fin-inset .fin-red, .fin-over .fin-red { color: $red_strong; }
+.fin-inset .fin-muted, .fin-over .fin-muted, .fin-over .fin-eyebrow { color: $soft; }
+
+/* valores: um número gigante por tela, os outros discretos */
+.fin-money, .fin-money-big, .fin-money-mid, .fin-giant, .fin-value { font-weight: 700; font-feature-settings: 'tnum' 0; }
+.fin-money-big { font-size: 1.75em; letter-spacing: -0.02em; }
+.fin-money-mid { font-size: 1.16em; }
+.fin-value { font-size: 1.3em; }
+.fin-giant { letter-spacing: -0.035em; }
+.fin-giant-title { font-size: 1.02em; font-weight: 500; color: $text; }
+
+/* ------------------------------------------------------------------ painéis e blocos */
+.fin-card { background-color: $surface; border: none; border-radius: 26px; padding: 18px 20px; box-shadow: none; }
+.fin-card.fin-tight { padding: 14px 16px; border-radius: 22px; }
+.fin-inset { background-color: $inset; border-radius: 20px; padding: 12px 16px; border: none; box-shadow: none; color: $text; min-height: 0; }
+button.fin-inset:hover { background-color: $surface; }
+.fin-stat, .fin-soft, .fin-stat-soft { background-color: $surface2; border-radius: 20px; padding: 12px 16px; }
+.fin-tip { background-color: $w_goal; border-radius: 22px; padding: 14px 16px; }
+.fin-tip .fin-muted { color: $soft; }
+.fin-why { background-color: $inset; border-radius: 14px; padding: 10px 12px; }
+.fin-hint { background-color: $w_blue; border-radius: 18px; padding: 10px 14px; }
+.fin-hint .fin-muted { color: $soft; }
+.fin-sep { min-height: 1px; background-color: $line; }
+.fin-empty { padding: 30px 12px; }
+
+/* blocos de cor: fatura, limite, meta… */
+.fin-tile { border-radius: 26px; padding: 16px 18px; border: none; box-shadow: none; color: $text; min-height: 0; font-weight: 400; }
+.fin-tile .fin-muted, .fin-tile .fin-sub { color: $soft; }
+.fin-tile.blue { background-color: $w_blue; }
+.fin-tile.green, .fin-tile.teal { background-color: $w_green; }
+.fin-tile.red { background-color: $w_red; }
+.fin-tile.purple { background-color: $w_card; }
+.fin-tile.orange, .fin-tile.yellow { background-color: $w_goal; }
+.fin-tile.gray { background-color: $w_gray; }
+button.fin-tile:hover { box-shadow: inset 0 0 0 2px $ring; }
+
+/* bolinhas com ícone */
+.fin-ico, .fin-glyph { border-radius: 99px; min-width: 38px; min-height: 38px; font-weight: 700; background-color: $w_blue; color: $accent; }
+.fin-ico.big { min-width: 44px; min-height: 44px; }
+.fin-ico.inset { background-color: $inset; }
+.fin-ico.blue, .fin-glyph.blue { background-color: $w_blue; color: $accent; }
+.fin-ico.green, .fin-glyph.green, .fin-ico.teal, .fin-glyph.teal { background-color: $w_green; color: $green; }
+.fin-ico.red, .fin-glyph.red { background-color: $w_red; color: $red; }
+.fin-ico.purple, .fin-glyph.purple { background-color: $w_card; color: $card; }
+.fin-ico.orange, .fin-glyph.orange, .fin-ico.yellow, .fin-glyph.yellow { background-color: $w_goal; color: $goal; }
+.fin-ico.gray, .fin-glyph.gray { background-color: $w_gray; color: $muted; }
+.fin-ico.inset.blue, .fin-ico.inset.green, .fin-ico.inset.red, .fin-ico.inset.purple, .fin-ico.inset.orange, .fin-ico.inset.yellow, .fin-ico.inset.teal, .fin-ico.inset.gray { background-color: $inset; }
+.fin-badge { border-radius: 99px; padding: 4px 11px; font-size: 0.86em; font-weight: 600; background-color: $w_gray; color: $text; }
+.fin-badge.green { background-color: $w_green; color: $green_strong; }
+.fin-badge.accent { background-color: $w_blue; color: $accent_strong; }
+.fin-badge.red { background-color: $w_red; color: $red_strong; }
+
+/* ------------------------------------------------------------------ botões */
+button, menubutton > button, splitbutton > button { font-weight: 600; }
+/* a cor muda mais rápido ao passar o mouse e ao clicar (o libadwaita usa 200 ms) */
+button, row, .navigation-sidebar > row { transition-duration: 80ms; }
+button.text-button, button.fin-pill, button.fin-ink, button.fin-white, button.fin-filterpill, button.suggested-action, button.destructive-action, button.pill {
+  border-radius: 99px; border: none; box-shadow: none; background-image: none; }
+button.text-button { padding: 6px 16px; background-color: $field; color: $text; }
+button.text-button:hover { background-color: $w_gray; }
+button.suggested-action, button.suggested-action.text-button { background-color: $accent; color: $on_accent; padding: 6px 18px; }
+button.suggested-action:hover, button.suggested-action.text-button:hover { background-color: shade($accent, 1.08); }
+button.suggested-action:active, button.suggested-action.text-button:active { background-color: shade($accent, 0.92); }
+button.destructive-action, button.destructive-action.text-button { background-color: $w_red; color: $red_strong; }
+button.destructive-action:hover, button.destructive-action.text-button:hover { background-color: shade($w_red, 0.96); }
+button.pill { padding: 10px 26px; }
+button.fin-ink, button.fin-ink.text-button { background-color: $ink; color: $on_ink; padding: 8px 20px; min-height: 28px; }
+button.fin-ink:hover, button.fin-ink.text-button:hover { background-color: alpha($ink, 0.88); }
+button.fin-white, button.fin-white.text-button { background-color: $surface; color: $text; padding: 6px 16px; min-height: 28px; }
+button.fin-white:hover, button.fin-white.text-button:hover { background-color: $surface2; }
+button.fin-top { min-height: 28px; padding: 6px 18px; }
+button.fin-pill, button.fin-pill.text-button { padding: 6px 16px; min-height: 26px; background-color: $field; color: $text; }
+button.fin-pill:hover, button.fin-pill.text-button:hover { background-color: $w_blue; }
+.fin-over button.fin-pill, .fin-tile button.fin-pill, .fin-tip button.fin-pill, button.fin-pill.inset { background-color: $inset; color: $text; }
+.fin-over button.fin-pill:hover, .fin-tile button.fin-pill:hover, button.fin-pill.inset:hover { background-color: $surface; }
+.fin-pill:checked, .fin-pill.selected, button.fin-pill.selected.text-button, .fin-over button.fin-pill.selected { background-color: $ink; color: $on_ink; }
+button.fin-pill.fin-mini, button.fin-pill.fin-mini.text-button, button.fin-ink.fin-mini, button.fin-ink.fin-mini.text-button { padding: 2px 12px; min-height: 26px; font-size: 0.93em; }
+button.fin-pill.danger { color: $red; }
+button.flat, button.flat.text-button { background-color: transparent; color: $text; border-radius: 99px; }
+button.flat:hover, button.flat.text-button:hover { background-color: alpha($text, 0.07); }
+button.flat.fin-accent, button.flat.fin-link, button.fin-link { color: $accent_strong; }
+button.fin-link, button.fin-link.text-button { padding: 3px 6px; margin-left: -6px; min-height: 0; font-weight: 600; background: none; box-shadow: none; border: none; }
+button.fin-link.fin-end { margin-left: 0; margin-right: -6px; }
+button.flat.destructive-action { background: none; color: $red; }
+.fin-round { border-radius: 99px; min-width: 38px; min-height: 38px; padding: 0; background-color: $field; color: $text; border: none; box-shadow: none; }
+button.fin-round.text-button { padding: 0; }
+.fin-round:hover { background-color: $w_blue; }
+.fin-over .fin-round { background-color: $surface; }
+.fin-round.on { background-color: $ink; color: $on_ink; }
+button.circular { border-radius: 99px; background-color: $surface; color: $text; box-shadow: none; border: none; }
+button.circular:hover { background-color: $surface2; }
+menubutton.flat > button { background: none; }
+/* pílula branca com vários ícones (topo) */
+.fin-toolpill { background-color: $surface; border-radius: 99px; padding: 2px 4px; }
+.fin-toolpill button { min-width: 36px; min-height: 36px; padding: 0; border-radius: 99px; background: none; box-shadow: none; border: none; color: $text; }
+.fin-toolpill button:hover { background-color: $field; }
+/* opções em pílula: Lista | Calendário, Despesa | Receita, densidade */
+.fin-segment, .fin-segbar { background-color: $surface; border-radius: 99px; padding: 3px; }
+.fin-card .fin-segment, .fin-card .fin-segbar { background-color: $field; }
+.fin-segment > button, .fin-segbar > button { border-radius: 99px; padding: 5px 16px; min-height: 26px; background: none; border: none; box-shadow: none; color: $text; font-weight: 600; }
+.fin-segbar.tight > button, .fin-segbar.tight > button.text-button { padding: 5px 9px; }
+.fin-segment.tight > button, .fin-segment.tight > button.text-button { padding: 5px 6px; min-width: 24px; }
+.fin-segment > button:hover, .fin-segbar > button:hover { background-color: alpha($text, 0.06); }
+.fin-segment > button:checked, .fin-segbar > button:checked { background-color: $ink; color: $on_ink; }
+.linked > button { background-color: $field; color: $text; }
+.linked > button:checked { background-color: $ink; color: $on_ink; }
+.fin-monthpill { background-color: $surface; border-radius: 99px; padding: 2px 4px; }
+.fin-monthpill > button.fin-round { background: none; min-width: 36px; min-height: 36px; }
+.fin-monthpill > button.fin-round:hover { background-color: $field; }
+.fin-monthpill > button.fin-month { background: none; border: none; box-shadow: none; padding: 0 8px; min-height: 36px; color: $text; font-weight: 600; }
+button.fin-filterpill { padding: 6px 16px; min-height: 28px; background-color: $surface; color: $text; }
+button.fin-filterpill:hover { background-color: $surface2; }
+button.fin-filterpill.on, button.fin-white:checked, button.fin-white.text-button:checked { background-color: $ink; color: $on_ink; }
+
+/* ------------------------------------------------------------------ listas */
+list.fin-list { background: transparent; min-width: 12px; }
+list.fin-list > row { padding: 0; background: none; border-radius: 14px; }
+list.fin-list > row:hover { background: none; }
+list.fin-list > row.fin-next { border-top: 1px solid $line; border-radius: 0; }
+list.fin-list > row:focus-visible > .fin-row { outline: 2px solid $accent; outline-offset: -2px; }
+.fin-row { background-color: transparent; border: none; box-shadow: none; border-radius: 14px; padding: 9px 6px; color: $text; min-height: 0; font-weight: 400; }
+button.fin-row:hover, list > row:hover > .fin-row { background-color: alpha($text, 0.04); }
+.fin-row.fin-sim-on { background-color: $w_blue; }
+button.fin-line { padding: 9px 6px; border-radius: 14px; background: none; border: none; box-shadow: none; min-height: 0; color: $text; font-weight: 400; }
+button.fin-line:hover { background-color: alpha($text, 0.04); }
+/* linha que é um painel sozinho (perguntas do "E se…?") */
+button.fin-row.fin-block, .fin-row.fin-block { background-color: $surface; border-radius: 22px; padding: 14px 16px; }
+button.fin-row.fin-block:hover { background-color: $surface2; }
+button.fin-line.fin-sim-on .fin-item { font-weight: 700; color: $accent_strong; }
+button.fin-row.fin-block.fin-sim-on { background-color: $w_blue; box-shadow: inset 0 0 0 2px $accent; }
+button.fin-check, button.fin-check.text-button { min-width: 26px; min-height: 26px; border-radius: 99px; border: 2px solid $muted; padding: 0; background: none; box-shadow: none; }
+button.fin-check:hover, button.fin-check.text-button:hover { border-color: $green; background-color: $w_green; }
+button.fin-check.on, button.fin-check.on:hover { background-color: $w_green; border-color: transparent; color: $green; }
+.fin-day-head { padding: 14px 6px 2px 6px; font-size: 0.93em; }
+list.fin-list > row:first-child .fin-day-head { padding-top: 0; }
+.fin-plain-flow > flowboxchild { padding: 0; background: none; }
+
+/* o conteúdo das linhas alinha com o título do painel; só o realce passa um pouco para fora */
+.fin-card button.fin-line, .fin-card button.fin-row:not(.fin-block) { margin-left: -6px; margin-right: -6px; }
+.fin-card list.fin-list { margin-left: -6px; margin-right: -6px; }
+
+/* listas de campos e de opções (editores e Ajustes) */
+list.boxed-list { background-color: $surface; border-radius: 22px; box-shadow: none; border: none; }
+list.boxed-list > row { background-color: transparent; border-bottom: 1px solid $line; box-shadow: none; }
+list.boxed-list > row:last-child { border-bottom: none; }
+list.boxed-list > row:first-child { border-top-left-radius: 22px; border-top-right-radius: 22px; }
+list.boxed-list > row:last-child { border-bottom-left-radius: 22px; border-bottom-right-radius: 22px; }
+list.boxed-list > row.activatable:hover { background-color: alpha($text, 0.04); }
+list.boxed-list > row.activatable:active { background-color: alpha($text, 0.08); }
+list.boxed-list > row .title { font-weight: 500; }
+list.boxed-list > row .subtitle { color: $muted; opacity: 1; font-size: 0.86em; }
+list.boxed-list > row.entry .title, list.boxed-list > row.entry .title.dim-label { color: $muted; opacity: 1; font-weight: 400; }
+.fin-card list.boxed-list { background: none; border-radius: 0; }
+.fin-card list.boxed-list > row { border-radius: 0; }
+.fin-card list.boxed-list > row > box.header { margin-left: 0; margin-right: 0; }
+row.fin-value-row text { font-size: 1.35em; font-weight: 700; }
+/* o valor gigante no formulário */
+entry.fin-value-entry, .fin-value-entry { background: none; border: none; box-shadow: none; outline: none; font-size: 3.4em; font-weight: 700; letter-spacing: -0.035em; color: $text; min-height: 0; padding: 0; }
+.fin-value-entry:focus-within { outline: none; box-shadow: none; }
+.fin-value-entry > text > placeholder { color: $muted; opacity: 1; }
+.fin-value-prefix { font-size: 1.7em; font-weight: 700; letter-spacing: -0.035em; color: $text; }
+.fin-value-line { border-bottom: 2px solid $ring; padding: 0 6px 2px 6px; }
+.fin-value-line:focus-within { border-bottom-color: $accent; }
+
+.fin-value-entry.error, .fin-value-line .error { color: $red; }
+/* categorias mais usadas do formulário */
+button.fin-cat-pick { background: none; border: none; box-shadow: none; border-radius: 18px; padding: 6px 2px; min-height: 0; min-width: 0; color: $text; font-weight: 500; }
+button.fin-cat-pick:hover { background-color: alpha($text, 0.05); }
+.fin-cat-pick .fin-glyph, .fin-cat-pick .fin-ico { min-width: 46px; min-height: 46px; }
+button.fin-cat-pick.on { color: $accent_strong; font-weight: 700; }
+button.fin-cat-pick.on .fin-glyph { background-color: $accent; color: $on_accent; }
+
+/* campos soltos */
+entry, spinbutton, dropdown > button, textview { background-color: $field; color: $text; border: none; box-shadow: none; border-radius: 16px; }
+entry, spinbutton { min-height: 40px; }
+row.spin spinbutton, row spinbutton { background: none; min-height: 0; }
+entry > text > placeholder { color: $muted; opacity: 1; }
+entry > image { color: $muted; }
+entry:focus-within, spinbutton:focus-within { outline: 2px solid $accent; outline-offset: -2px; }
+.fin-over entry, entry.fin-search { background-color: $surface; border-radius: 99px; padding-left: 16px; padding-right: 16px; }
+dropdown > button, dropdown popover { color: $text; }
+entry.fin-field { background-color: $surface; min-height: 44px; padding-left: 16px; padding-right: 16px; }
+textview.fin-code { background-color: $surface; border-radius: 18px; }
+textview.fin-code > text { background: none; }
+textview.fin-code:focus-within { outline: 2px solid $accent; outline-offset: -2px; }
+textview:not(.fin-code), textview:not(.fin-code) > text { background-color: $field; color: $text; }
+
+/* ------------------------------------------------------------------ calendário */
+.fin-cal-day { border-radius: 16px; padding: 6px 8px; background: none; border: none; box-shadow: none; min-height: 0; color: $text; font-weight: 400; }
+.fin-cal-day.mini { padding: 5px 1px; border-radius: 12px; }
+.fin-cal-day.mini .fin-cal-v { font-size: 0.62em; letter-spacing: -0.02em; }
+.fin-cal-day:hover { background-color: $field; }
+.fin-cal-day.past .fin-cal-n { color: $muted; }
+.fin-cal-day.late, .fin-cal-day.late:hover { background-color: $w_red; }
+.fin-cal-day.today, .fin-cal-day.today:hover { background-color: $ink; color: $on_ink; }
+.fin-cal-day.today .fin-cal-n, .fin-cal-day.today .fin-cal-v, .fin-cal-day.today .fin-muted { color: $on_ink; }
+.fin-cal-day.sel { box-shadow: inset 0 0 0 2px $accent; }
+.fin-cal-day.today.sel { box-shadow: inset 0 0 0 2px $accent, inset 0 0 0 4px $surface; }
+.fin-cal-n { font-weight: 600; }
+.fin-cal-v { font-size: 0.8em; font-weight: 600; }
+.fin-dot { border-radius: 99px; min-width: 7px; min-height: 7px; }
+.fin-dot.income { background-color: $green; }
+.fin-dot.expense { background-color: $red; }
+.fin-dot.card { background-color: $card; }
+/* "cabe no seu mês?" nas simulações salvas */
+.fin-fit { border-radius: 16px; padding: 10px 14px; background-color: $w_gray; color: $text; }
+.fin-fit.green { background-color: $w_green; color: $green_strong; }
+.fin-fit.orange { background-color: $w_goal; color: $goal; }
+/* meses de uma meta */
+.fin-month, button.fin-month { border-radius: 18px; padding: 9px 2px; min-width: 0; min-height: 0; background-color: $w_gray; color: $text; border: none; box-shadow: none; font-weight: 500; }
+button.fin-month:hover { box-shadow: inset 0 0 0 2px $ring; }
+.fin-month.future { color: $muted; background-color: alpha($w_gray, 0.5); }
+button.fin-month.done { background-color: $w_goal; color: $goal; }
+button.fin-month.current { background-color: $w_blue; box-shadow: inset 0 0 0 2px $accent; }
+.fin-month-ring { min-width: 26px; min-height: 26px; border-radius: 99px; box-shadow: inset 0 0 0 2px $muted; }
+.fin-month.done .fin-month-ring { background-color: $goal; box-shadow: none; color: $surface; }
+.fin-month.current .fin-month-ring { box-shadow: inset 0 0 0 2px $accent; }
+.fin-month.missed .fin-month-ring { box-shadow: inset 0 0 0 2px $goal; }
+button.fin-pill.fin-done, .fin-tile button.fin-pill.fin-done { color: $green_strong; }
+.fin-dot.goal { background-color: $goal; }
+.fin-cal-day.mini.today.sel { box-shadow: inset 0 0 0 2px $accent; padding: 5px 3px; }
+.fin-cal-day.today .fin-dot { box-shadow: 0 0 0 1px $on_ink; }
+
+/* ------------------------------------------------------------------ Ajustes, Lançamentos, Meu dinheiro */
+button.fin-set-item { padding: 8px 10px; border-radius: 18px; background: none; border: none; box-shadow: none; color: $text; font-weight: 400; }
+button.fin-set-item:hover { background-color: $inset; }
+button.fin-set-item.selected, button.fin-set-item.selected:hover { background-color: $surface; }
+button.fin-set-item.selected .fin-muted { color: $soft; }
+.fin-set-group { padding: 12px 10px 2px 10px; }
+.fin-set-group.first { padding-top: 2px; }
+.fin-drop { background-color: $inset; border: 2px dashed $ring; border-radius: 22px; padding: 14px 16px; }
+.fin-drop.over { background-color: $w_blue; border-color: $accent; }
+.fin-cat-tile .fin-ico, .fin-cat-tile .fin-glyph { min-width: 30px; min-height: 30px; }
+button.fin-cat-tile { background-color: $field; border-radius: 99px; padding: 6px 14px 6px 6px; border: none; box-shadow: none; color: $text; font-weight: 500; min-height: 0; }
+button.fin-cat-tile:hover { background-color: $w_blue; }
+button.fin-theme-card { padding: 4px 4px 8px 4px; border-radius: 22px; background-color: $surface2; border: 2px solid transparent; box-shadow: none; color: $text; font-weight: 500; }
+button.fin-theme-card:hover { background-color: alpha($text, 0.04); }
+button.fin-theme-card.selected, button.fin-theme-card.selected:hover { border-color: $accent; background-color: $w_blue; }
+.fin-askbar { background-color: $surface; border-radius: 99px; padding: 5px 5px 5px 20px; }
+.fin-askbar entry { background: none; padding: 0; }
+.fin-askbar:focus-within { box-shadow: inset 0 0 0 2px $accent; }
+.fin-askbar entry:focus-within { outline: none; }
+.fin-flow-pill { background-color: $w_green; color: $green_strong; border-radius: 99px; padding: 8px 20px; font-weight: 700; }
+
+/* ------------------------------------------------------------------ barras, bloqueio e controles */
+levelbar.fin-level trough { min-height: 8px; border-radius: 99px; background-color: $track; border: none; padding: 0; }
+levelbar.fin-level block { min-height: 8px; border-radius: 99px; border: none; }
+levelbar.fin-level block.filled { background-color: $accent; }
+levelbar.fin-level.warn block.filled { background-color: $goal; }
+levelbar.fin-level.over block.filled, levelbar.fin-level.red block.filled { background-color: $red; }
+levelbar.fin-level.green block.filled { background-color: $green; }
+levelbar.fin-level.purple block.filled { background-color: $card; }
+levelbar.fin-level block.empty { background-color: transparent; }
+.fin-tile levelbar.fin-level trough { background-color: $ring; }
+.fin-pin-dot { min-width: 13px; min-height: 13px; border-radius: 99px; border: 2px solid $muted; background: none; }
+.fin-pin-dot.on { background-color: $text; border-color: $text; }
+button.fin-key, button.fin-key.text-button, button.fin-key.image-button { min-width: 64px; min-height: 64px; padding: 0; border-radius: 99px; border: none; box-shadow: none; background-color: alpha($surface, 0.72); color: $text; font-size: 1.6em; font-weight: 500; }
+button.fin-key:hover { background-color: $surface; }
+button.fin-key:active { background-color: $w_blue; }
+button.fin-unlock { min-height: 44px; }
+switch { background-color: $track; }
+switch > slider { background-color: $solid; }
+switch:checked { background-color: $accent; }
+switch:checked > slider { background-color: $on_accent; }
+checkbutton check:checked, checkbutton radio:checked { background-color: $accent; color: $on_accent; }
+popover > contents, popover > arrow { background-color: $solid; color: $text; }
+popover > contents { border-radius: 18px; }
+popover.menu modelbutton { border-radius: 12px; font-weight: 400; }
+calendar { background: none; color: $text; border: none; }
+calendar > grid > label.day-number:selected { background-color: $accent; color: $on_accent; border-radius: 99px; }
+toast { background-color: $ink; color: $on_ink; }
+toast button { color: $on_ink; }
+label.dim-label, .dim-label { color: $muted; opacity: 1; }
+selection { background-color: alpha($accent, 0.30); }
+link, button.link { color: $accent_strong; }
+.card { background-color: $field; box-shadow: none; border-radius: 18px; }
+
+/* Blindagem contra o tema do sistema (só valem as cores do Finan+). Temas de distribuição (Zorin, KDE, Blackline…)
+ * pintam seleção e botões com degradê (background-image), sombra interna (box-shadow) ou cor direto no texto
+ * (row:selected label). Aqui esses três ficam com o Finan+. */
+.navigation-sidebar > row, .navigation-sidebar > row:hover, .navigation-sidebar > row:selected, .navigation-sidebar > row:focus,
+list > row, list > row:selected, listview > row, listview > row:selected, columnview > listview > row:selected,
+button, togglebutton, menubutton > button, headerbar, headerbar *, popover > contents, tooltip, entry, spinbutton,
+switch, switch > slider, scale > trough, scale > trough > highlight, progressbar > trough > progress, notebook > header > tabs > tab
+{ background-image: none; text-shadow: none; -gtk-icon-shadow: none; }
+.navigation-sidebar > row, .navigation-sidebar > row:selected, list > row:selected, listview > row:selected { box-shadow: none; outline-color: alpha($accent, 0.5); }
+list > row:selected, listview > row:selected { background-color: $w_blue; color: $text; }
+list > row:selected label, listview > row:selected label { color: $text; }
+list.navigation-sidebar > row:selected label { color: $nav_ink; }
+tooltip { background-color: $solid; color: $text; border: 1px solid $line; border-radius: 12px; box-shadow: none; }
+tooltip > box, tooltip label { background: none; color: $text; }
+scrollbar { background: none; }
+scrollbar slider { background-color: alpha($text, 0.35); background-image: none; }
+scrollbar slider:hover { background-color: alpha($text, 0.5); }
+
+/* ------------------------------------------------------------------ densidade (Ajustes › Aparência) */
+.fin-compact .fin-card { padding: 12px 16px; border-radius: 22px; }
+.fin-compact .fin-stat, .fin-compact .fin-inset { padding: 8px 14px; border-radius: 16px; }
+.fin-compact .fin-tile { padding: 12px 14px; border-radius: 22px; }
+.fin-compact .fin-row, .fin-compact button.fin-line { padding-top: 4px; padding-bottom: 4px; }
+.fin-comfy .fin-card { padding: 24px 26px; }
+.fin-comfy .fin-inset { padding: 16px 20px; }
+.fin-comfy .fin-row, .fin-comfy button.fin-line { padding-top: 14px; padding-bottom: 14px; }

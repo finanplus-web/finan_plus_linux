@@ -25,6 +25,10 @@ SimBase sim_base(const AppState *s, Day today);
 typedef struct { Cents per_month; int months; Cents total; Cents new_left; gboolean over_left; } SimSave;
 SimSave sim_save(SimBase base, Cents per_month, int months);
 
+/* O plano salvo ainda cabe no mês? missing = quanto falta por mês; alt/alt_months = o que caberia, em valor redondo. */
+typedef struct { gboolean ok; Cents spare, missing, alt; int alt_months; } SimFit;
+SimFit sim_fit(SimBase base, const Simulation *x);
+
 /* ---- Quanto tempo para comprar… ---- */
 /* months meses guardando, a partir do mês que vem; done = mês em que o valor fica completo */
 typedef struct { Cents missing; int months; Ym done; } SimBuy;

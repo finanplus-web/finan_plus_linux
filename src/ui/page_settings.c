@@ -100,12 +100,12 @@ static GtkWidget *section_begin(const char *key, const char *title, const char *
     g_free(sec_summary[i]);
     sec_title[i] = g_strdup(title);
     sec_summary[i] = g_strdup(summary);
-    GtkWidget *card = w_card("fin-flat");
+    GtkWidget *card = w_card(NULL);
     GtkWidget *head = w_hbox(14);
     w_add(head, w_icon_tile(SECTIONS[i].icon, SECTIONS[i].color, TRUE));
-    GtkWidget *t = w_vbox(2);
+    GtkWidget *t = w_vbox(0);
     gtk_widget_set_valign(t, GTK_ALIGN_CENTER);
-    GtkWidget *tl = w_label(title, "title-2");
+    GtkWidget *tl = w_label(title, "fin-value");
     gtk_accessible_update_property(GTK_ACCESSIBLE(tl), GTK_ACCESSIBLE_PROPERTY_LEVEL, 2, -1);
     w_add(t, tl);
     w_add(t, w_label_wrap(summary, "fin-muted"));
@@ -141,18 +141,22 @@ static GtkWidget *appearance(void) {
     static const char *const DENS[] = {"Padrão", "Compacta", "Confortável"};
     g_autofree char *sum = g_strdup_printf("Tema: %s · densidade %s", theme_label(APP->state->theme), DENS[APP->prefs->density]);
     GtkWidget *card = section_begin("aparencia", "Aparência", sum, &content);
-    w_add(content, w_label("Tema", "heading"));
+    w_add(content, w_label("Tema", "fin-strong"));
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
     gtk_grid_set_row_spacing(GTK_GRID(grid), 12);
     gtk_grid_set_column_homogeneous(GTK_GRID(grid), TRUE);
-    int cols = APP->layout == LAYOUT_NARROW ? 2 : APP->layout == LAYOUT_XWIDE ? 4 : 3;
+    int cols = APP->layout == LAYOUT_NARROW ? 2 : APP->layout == LAYOUT_MEDIUM ? 3 : APP->layout == LAYOUT_XWIDE ? 6 : 4;
     for (int t = 0; t < THEME_COUNT; t++) {
         gboolean on = APP->state->theme == (ThemeId)t;
         GtkWidget *b = w_vbox(8);
         w_add(b, theme_preview_new((ThemeId)t));
         GtkWidget *tl = w_hbox(6);
-        w_add(tl, w_label(theme_label((ThemeId)t), "heading"));
+        gtk_widget_set_margin_start(tl, 6);
+        gtk_widget_set_margin_end(tl, 6);
+        GtkWidget *nl = w_label(theme_label((ThemeId)t), "fin-item fin-small");
+        gtk_widget_set_hexpand(nl, TRUE);
+        w_add(tl, nl);
         if (on) { GtkWidget *ck = w_icon("check", 16); gtk_widget_add_css_class(ck, "fin-accent"); w_add(tl, ck); } /* tema escolhido */
         w_add(b, tl);
         GtkWidget *btn = gtk_button_new();
@@ -163,14 +167,7 @@ static GtkWidget *appearance(void) {
         gtk_widget_set_tooltip_text(btn, tip);
         gtk_accessible_update_state(GTK_ACCESSIBLE(btn), GTK_ACCESSIBLE_STATE_CHECKED, on ? GTK_ACCESSIBLE_TRISTATE_TRUE : GTK_ACCESSIBLE_TRISTATE_FALSE, -1);
         g_signal_connect_swapped(btn, "clicked", G_CALLBACK(set_theme), GINT_TO_POINTER(t));
-        /* Sistema, Claro e OLED Cinza primeiro; depois cada tema pastel com a versão OLED ao lado */
-        int col, row;
-        if (t < THEME_FIRST_PASTEL) { col = t % cols; row = t / cols; }
-        else {
-            int base_rows = (THEME_FIRST_PASTEL + cols - 1) / cols, pairs = MAX(1, cols / 2), i = t - THEME_FIRST_PASTEL;
-            col = (i / 2 % pairs) * 2 + i % 2;
-            row = base_rows + i / 2 / pairs;
-        }
+        int col = t % cols, row = t / cols;
         gtk_grid_attach(GTK_GRID(grid), btn, col, row, 1, 1);
     }
     w_add(content, grid);
@@ -178,16 +175,19 @@ static GtkWidget *appearance(void) {
                         "do app Android e da versão web; o tema vai junto no backup."));
 
     /* densidade: só neste computador */
-    GtkWidget *row = w_hbox(16);
+    w_add(content, w_sep());
+    GtkWidget *row = w_box(APP->layout == LAYOUT_NARROW ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL, 16);
     gtk_widget_set_margin_top(row, 8);
     GtkWidget *dt = w_vbox(2);
     gtk_widget_set_hexpand(dt, TRUE);
-    w_add(dt, w_label("Densidade", "heading"));
+    w_add(dt, w_label("Densidade", "fin-strong"));
     w_add(dt, w_label_wrap("Compacta mostra mais lançamentos por tela; Confortável dá mais respiro. Vale só neste computador.", "fin-muted caption"));
     w_add(row, dt);
     GtkWidget *seg = w_hbox(0);
     gtk_widget_add_css_class(seg, "fin-segbar");
+    if (APP->layout == LAYOUT_NARROW) gtk_widget_add_css_class(seg, "tight");
     gtk_widget_set_valign(seg, GTK_ALIGN_CENTER);
+    gtk_widget_set_halign(seg, GTK_ALIGN_START);
     gtk_accessible_update_property(GTK_ACCESSIBLE(seg), GTK_ACCESSIBLE_PROPERTY_LABEL, "Densidade", -1);
     static const int ORDER[] = {DENSITY_COMFY, DENSITY_DEFAULT, DENSITY_COMPACT};
     GtkWidget *first = NULL;
@@ -361,8 +361,9 @@ static GtkWidget *notify_custom(gboolean on) {
     g_signal_connect(ante, "notify::selected", G_CALLBACK(on_days_before), NULL);
     gtk_list_box_append(GTK_LIST_BOX(when), ante);
     g_autofree char *dl = notify_days_label(o->weekdays);
-    GtkWidget *pills = w_hbox(4);
+    GtkWidget *pills = w_hbox(2);
     gtk_widget_add_css_class(pills, "fin-segment");
+    gtk_widget_add_css_class(pills, "tight");
     gtk_widget_set_halign(pills, GTK_ALIGN_START);
     static const char *const SHORT[8] = {"", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"};
     GtkWidget *summary = w_label(dl, "fin-muted caption");
@@ -378,7 +379,7 @@ static GtkWidget *notify_custom(gboolean on) {
     w_add(box, when);
     /* dias da semana em pílulas, com o resumo embaixo ("Dias úteis", "Seg, Qua, Sex"...) */
     GtkWidget *dbox = w_vbox(4);
-    w_add(dbox, w_label("Dias da semana em que o aviso sai", "heading"));
+    w_add(dbox, w_label("Dias da semana em que o aviso sai", "fin-strong"));
     w_add(dbox, pills);
     w_add(dbox, summary);
     w_add(box, dbox);
@@ -615,11 +616,12 @@ static GtkWidget *data(void) {
     gtk_grid_set_column_spacing(GTK_GRID(g), 8);
     gtk_grid_set_row_spacing(GTK_GRID(g), 8);
     gtk_grid_set_column_homogeneous(GTK_GRID(g), TRUE);
+    gboolean one = APP->layout == LAYOUT_NARROW; /* em janela estreita, um botão por linha */
     gtk_grid_attach(GTK_GRID(g), w_button("Exportar CSV", "table-view", "fin-pill", d_csv, NULL, NULL), 0, 0, 1, 1);
-    gtk_grid_attach(GTK_GRID(g), w_button("Backup JSON", "download", "fin-pill", d_backup, NULL, NULL), 1, 0, 1, 1);
-    gtk_grid_attach(GTK_GRID(g), w_button("Relatório em PDF", "picture-as-pdf", "fin-pill", d_pdf, NULL, NULL), 0, 1, 2, 1);
-    gtk_grid_attach(GTK_GRID(g), w_button("Restaurar", "upload", "fin-pill", d_restore, NULL, NULL), 0, 2, 1, 1);
-    gtk_grid_attach(GTK_GRID(g), w_button("Apagar tudo", "delete", "fin-pill danger", d_wipe, NULL, NULL), 1, 2, 1, 1);
+    gtk_grid_attach(GTK_GRID(g), w_button("Backup JSON", "download", "fin-pill", d_backup, NULL, NULL), one ? 0 : 1, one ? 1 : 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(g), w_button("Relatório em PDF", "picture-as-pdf", "fin-pill", d_pdf, NULL, NULL), 0, one ? 2 : 1, one ? 1 : 2, 1);
+    gtk_grid_attach(GTK_GRID(g), w_button("Restaurar", "upload", "fin-pill", d_restore, NULL, NULL), 0, one ? 3 : 2, 1, 1);
+    gtk_grid_attach(GTK_GRID(g), w_button("Apagar tudo", "delete", "fin-pill danger", d_wipe, NULL, NULL), one ? 0 : 1, one ? 4 : 2, 1, 1);
     w_add(content, g);
     w_add(content, note("O backup JSON é compatível com o Finan+ web e com o app Android: dá para levar os dados de um para o outro. "
                         "O backup não é criptografado: guarde em local seguro."));
@@ -628,7 +630,7 @@ static GtkWidget *data(void) {
     gboolean on = p->auto_backup_dir && *p->auto_backup_dir;
     GtkWidget *ab = w_vbox(8);
     gtk_widget_set_margin_top(ab, 10);
-    w_add(ab, w_label("Backup automático", "heading"));
+    w_add(ab, w_label("Backup automático", "fin-strong"));
     GtkWidget *list = boxed();
     if (!on) {
         GtkWidget *r = manage_row(list, "Desligado", "Uma cópia por dia, criptografada com senha, numa pasta que você escolhe: do computador, de um pendrive ou sincronizada (Syncthing, Nextcloud, Google Drive).");
@@ -730,7 +732,7 @@ static GtkWidget *donation(void) {
     w_add(box, w_label_wrap("O Finan+ é gratuito, sem anúncios e sem coleta de dados. Se quiser apoiar o desenvolvimento, "
                             "doe por Pix, de qualquer valor. Doar é opcional e não libera nada: o app é o mesmo para todo mundo.", "fin-muted"));
     w_add(box, w_label_wrap("Chave Pix (aleatória): " DONATION_PIX_KEY, "caption"));
-    GtkWidget *row = w_hbox(8);
+    GtkWidget *row = w_wrap(8);
     w_add(row, w_pill("Copiar Pix copia e cola", copy_pix_code, NULL, NULL));
     w_add(row, w_pill("Copiar chave Pix", copy_pix_key, NULL, NULL));
     w_add(box, row);
@@ -751,7 +753,7 @@ static GtkWidget *about(void) {
         "A interface traz os temas do Finan+: Claro, OLED Cinza e os pastel Lavanda, Sálvia, Pêssego e Céu e manteiga, cada um em versão clara e OLED, ou o do sistema.",
     };
     for (guint i = 0; i < G_N_ELEMENTS(paras); i++) w_add(content, w_label_wrap(paras[i], "fin-muted"));
-    w_add(content, w_label_wrap("Privacidade em primeiro lugar: seus dados financeiros permanecem no seu dispositivo.", "heading"));
+    w_add(content, w_label_wrap("Privacidade em primeiro lugar: seus dados financeiros permanecem no seu dispositivo.", "fin-strong"));
     w_add(content, w_title("Desenvolvimento"));
     w_add(content, w_label_wrap("Finan+ é um projeto independente desenvolvido de forma colaborativa com auxílio de inteligência artificial. "
                                 "A concepção, as decisões de produto, os testes e o direcionamento da experiência são realizados por Juscelino Be, "
@@ -760,7 +762,7 @@ static GtkWidget *about(void) {
     GtkWidget *who = w_vbox(2);
     gtk_widget_add_css_class(who, "fin-soft");
     w_add(who, w_eyebrow("Idealizado e desenvolvido por"));
-    w_add(who, w_label("Juscelino Be", "title-2"));
+    w_add(who, w_label("Juscelino Be", "fin-value"));
     w_add(content, who);
     w_add(content, donation());
     w_add(content, w_title("Licença"));
@@ -791,14 +793,15 @@ static void pick_section(GtkButton *b, gpointer u) {
 
 /* lista das seções (esquerda): grupo, ícone colorido, título, resumo e a seta */
 static GtkWidget *section_list(int sel) {
-    GtkWidget *card = w_card("fin-flat");
-    gtk_widget_add_css_class(card, "fin-tight");
+    GtkWidget *card = w_vbox(4);
+    gtk_widget_add_css_class(card, "fin-over");
     gtk_accessible_update_property(GTK_ACCESSIBLE(card), GTK_ACCESSIBLE_PROPERTY_LABEL, "Seções de Ajustes", -1);
     const char *last = NULL;
     for (guint i = 0; i < N_SECTIONS; i++) {
         if (!last || strcmp(last, SECTIONS[i].group) != 0) {
             GtkWidget *eb = w_eyebrow(SECTIONS[i].group);
             gtk_widget_add_css_class(eb, "fin-set-group");
+            if (!last) gtk_widget_add_css_class(eb, "first");
             w_add(card, eb);
             last = SECTIONS[i].group;
         }
@@ -807,10 +810,10 @@ static GtkWidget *section_list(int sel) {
         if ((int)i == sel) gtk_widget_add_css_class(btn, "selected");
         GtkWidget *row = w_hbox(12);
         w_add(row, w_icon_tile(SECTIONS[i].icon, SECTIONS[i].color, FALSE));
-        GtkWidget *t = w_vbox(1);
+        GtkWidget *t = w_vbox(0);
         gtk_widget_set_hexpand(t, TRUE);
         gtk_widget_set_valign(t, GTK_ALIGN_CENTER);
-        w_add(t, w_label(sec_title[i] ? sec_title[i] : SECTIONS[i].key, "heading"));
+        w_add(t, w_label(sec_title[i] ? sec_title[i] : SECTIONS[i].key, "fin-strong"));
         w_add(t, w_label(sec_summary[i] ? sec_summary[i] : "", "fin-muted caption"));
         w_add(row, t);
         GtkWidget *ch = w_icon("chevron-right", 18);
@@ -829,10 +832,8 @@ static GtkWidget *section_list(int sel) {
 void page_settings_refresh(void) {
     if (!body || !APP->state) return;
     w_clear(body);
-    GtkWidget *head = w_vbox(2);
-    w_add(head, w_eyebrow("Configurações"));
-    w_add(head, w_label("Ajustes", "fin-page-title"));
-    w_add(head, w_label_wrap("Tudo fica salvo e criptografado neste computador.", "fin-muted"));
+    GtkWidget *head = w_page_head("Ajustes", "Tudo fica salvo e criptografado neste computador.", NULL);
+    gtk_widget_add_css_class(head, "fin-over");
     w_add(body, head);
     split_mode = APP->layout != LAYOUT_NARROW;
     /* na ordem de SECTIONS */
@@ -841,7 +842,7 @@ void page_settings_refresh(void) {
         int sel = section_index(selected ? selected : "aparencia");
         GtkWidget *split = w_hbox(18);
         GtkWidget *list = section_list(sel);
-        gtk_widget_set_size_request(list, APP->layout == LAYOUT_MEDIUM ? 300 : 380, -1);
+        gtk_widget_set_size_request(list, APP->layout == LAYOUT_MEDIUM ? 280 : 330, -1);
         gtk_widget_set_valign(list, GTK_ALIGN_START);
         gtk_widget_set_hexpand(list, FALSE); /* largura fixa: o resto fica com a seção aberta */
         w_add(split, list);
@@ -857,7 +858,7 @@ void page_settings_refresh(void) {
     const char *last = NULL;
     for (guint i = 0; i < N_SECTIONS; i++) {
         if (!last || strcmp(last, SECTIONS[i].group) != 0) {
-            GtkWidget *h = w_label(SECTIONS[i].group, "fin-muted heading");
+            GtkWidget *h = w_label(SECTIONS[i].group, "fin-sub fin-strong");
             gtk_widget_set_margin_top(h, 6);
             w_add(body, h);
             last = SECTIONS[i].group;
@@ -878,7 +879,7 @@ GtkWidget *page_settings_new(void) {
     body = w_vbox(14);
     gtk_widget_set_margin_start(body, 24);
     gtk_widget_set_margin_end(body, 24);
-    gtk_widget_set_margin_top(body, 20);
+    gtk_widget_set_margin_top(body, 6);
     gtk_widget_set_margin_bottom(body, 32);
     adw_clamp_set_child(ADW_CLAMP(clamp), body);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), clamp);

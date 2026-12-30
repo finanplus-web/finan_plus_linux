@@ -11,9 +11,11 @@
  */
 #include "app.h"
 #include "pages.h"
+#include "core/goals.h"
 #include "core/features.h"
 #include "core/autobackup.h"
 #include "core/debts.h"
+#include "ground.h"
 #include "theme.h"
 #include "widgets.h"
 #include "core/backup.h"
@@ -22,12 +24,15 @@
 
 App *APP = NULL;
 
+/* fundo de cada seção (docs/design/SALDO-GIGANTE.md) */
+static const Ground GROUNDS[PAGE_COUNT] = {GROUND_BASE, GROUND_BLUE, GROUND_BLUE, GROUND_GREEN, GROUND_BASE, GROUND_BASE};
+
 static const struct { const char *title; const char *icon; const char *icon_on; } PAGES[PAGE_COUNT] = {
     {"Início", "home", "home-fill"},
     {"Lançamentos", "swap-horiz", "swap-horiz-fill"},
-    {"Meu dinheiro", "account-balance", "account-balance"},
+    {"Meu dinheiro", "account-balance-wallet", "account-balance-wallet-fill"},
     {"Resumo", "pie-chart", "pie-chart-fill"},
-    {"Assistente", "auto-awesome", "auto-awesome"},
+    {"Assistente", "auto-awesome", "auto-awesome-fill"},
     {"Ajustes", "settings", "settings-fill"},
 };
 
@@ -37,13 +42,13 @@ static struct {
     GtkWidget *content_stack;
     GtkWidget *sidebar_list;
     GtkWidget *sidebar_total;
-    AdwWindowTitle *title;
     GtkWidget *privacy_btn;
-    GtkWidget *exp_btn, *inc_btn;
+    GtkWidget *exp_btn, *inc_btn, *main_bar;
     GtkWidget *lock_btn;
     GtkWidget *nav_icons[PAGE_COUNT];
     GtkWidget *nav_labels[PAGE_COUNT];
     GtkWidget *brand_label, *sidebar_btn;
+    GtkWidget *ground_side, *ground_main;
     guint timer;
 } W;
 
@@ -65,8 +70,34 @@ void app_refresh_page(PageId p) {
     if (APP->page_refresh[p]) APP->page_refresh[p]();
 }
 
+/* As páginas marcadas são refeitas uma a uma, com o app parado, para a troca de tela não esperar a montagem.
+ * Com um diálogo aberto ou o app bloqueado, espera; quem abrir a página antes disso a refaz na hora. */
+#define WARM_FIRST_MS 600
+#define WARM_NEXT_MS 150
+static guint warm_id;
+
+static gboolean warm_next(gpointer u) {
+    (void)u;
+    warm_id = 0;
+    if (!APP->window || !gtk_widget_get_mapped(GTK_WIDGET(APP->window))) return G_SOURCE_REMOVE;
+    gboolean wait = APP->locked || adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(APP->window)) != NULL;
+    int left = 0;
+    for (int p = 0; p < PAGE_COUNT; p++) {
+        if (!APP->page_stale[p]) continue;
+        if (!wait && left == 0) app_refresh_page((PageId)p);
+        left++;
+    }
+    if (wait ? left > 0 : left > 1) warm_id = g_timeout_add_full(G_PRIORITY_LOW, wait ? WARM_FIRST_MS : WARM_NEXT_MS, warm_next, NULL, NULL);
+    return G_SOURCE_REMOVE;
+}
+
+static void warm_schedule(void) {
+    if (warm_id) g_source_remove(warm_id);
+    warm_id = g_timeout_add_full(G_PRIORITY_LOW, WARM_FIRST_MS, warm_next, NULL, NULL);
+}
+
 void app_refresh(void) {
-    /* refaz só a página visível; as outras ficam marcadas e são refeitas ao abrir. Antes, cada salvamento
+    /* refaz só a página visível; as outras ficam marcadas e são refeitas logo depois (warm_next) ou ao abrir. Antes, cada salvamento
      * reconstruía as seis páginas (auditoria de 14/12/2026, desempenho). A medição de largura do CI precisa de todas. */
     gboolean all = g_getenv("FINAN_PLUS_WIDTH_REPORT") != NULL;
     for (int p = 0; p < PAGE_COUNT; p++) {
@@ -74,6 +105,8 @@ void app_refresh(void) {
         else APP->page_stale[p] = TRUE;
     }
     refresh_sidebar();
+    goal_sheet_refresh();
+    if (!all) warm_schedule();
 }
 
 void app_commit(void) {
@@ -138,15 +171,16 @@ static void width_path(GtkWidget *w, int depth) {
         if (cm > bm) { second = best; sm = bm; best = c; bm = cm; }
         else if (cm > sm) { second = c; sm = cm; }
     }
-    if (best && bm >= 300) width_path(best, depth + 1);
-    if (second && sm >= 300 && depth < 14) width_path(second, depth + 1);
+    if (best && bm >= 200) width_path(best, depth + 1);
+    if (second && sm >= 200 && depth < 14) width_path(second, depth + 1);
 }
 
 static gboolean width_report(gpointer u) {
     (void)u;
     for (int p = 0; p < PAGE_COUNT; p++) g_print("PAGINA %s min=%d\n", PAGES[p].title, min_width(APP->page_root[p]));
+    int lim = atoi(g_getenv("FINAN_PLUS_WIDTH_REPORT")); /* um número maior que 1 troca o limite (janela estreita: 360) */
     for (int p = 0; p < PAGE_COUNT; p++) {
-        if (min_width(APP->page_root[p]) < 700) continue;
+        if (min_width(APP->page_root[p]) < (lim > 1 ? lim : 700)) continue;
         g_print("== caminho da página %s\n", PAGES[p].title);
         width_path(APP->page_root[p], 0);
     }
@@ -160,7 +194,11 @@ void app_show_page(PageId p) {
     APP->page = p;
     if (APP->page_stale[p]) app_refresh_page(p);
     gtk_stack_set_visible_child(GTK_STACK(W.content_stack), APP->page_root[p]);
-    adw_window_title_set_title(W.title, PAGES[p].title);
+    /* o título aparece grande na própria página; aqui fica o nome da janela, para a lista de janelas e leitores de tela */
+    g_autofree char *wt = g_strdup_printf("%s · Finan+", PAGES[p].title);
+    gtk_window_set_title(APP->window, wt);
+    fin_ground_set(W.ground_side, GROUNDS[p]);
+    fin_ground_set(W.ground_main, GROUNDS[p]);
     GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(W.sidebar_list), (int)p);
     if (row && gtk_list_box_get_selected_row(GTK_LIST_BOX(W.sidebar_list)) != row)
         gtk_list_box_select_row(GTK_LIST_BOX(W.sidebar_list), row);
@@ -213,21 +251,24 @@ static void refresh_sidebar(void) {
     if (ar) gtk_widget_set_visible(GTK_WIDGET(ar), assist);
     if (!assist && APP->page == PAGE_ASSIST) app_show_page(PAGE_HOME);
     w_clear(W.sidebar_total);
-    Cents bal = current_balance(APP->state);
-    Cents fut = future_balance(APP->state, ym_last(day_ym(APP->today)), APP->today);
-    w_add(W.sidebar_total, w_eyebrow("Saldo atual"));
+    /* contas fora do Saldo atual não entram; o previsto desconta o que falta guardar nas metas */
+    g_autoptr(AppState) view = home_view(APP->state);
+    Cents bal = current_balance(view);
+    Cents fut = forecast_at(view, ym_last(day_ym(APP->today)), APP->today);
+    w_add(W.sidebar_total, w_label("Saldo atual", "fin-muted caption"));
     w_add(W.sidebar_total, w_money(bal, bal < 0 ? "fin-money-mid fin-red" : "fin-money-mid"));
-    GtkWidget *l = w_label("Previsto no fim do mês", "fin-muted caption");
-    gtk_widget_set_margin_top(l, 6);
+    char d[11];
+    day_br(ym_last(day_ym(APP->today)), d);
+    g_autofree char *fl = g_strdup_printf("Previsto em %.5s", d);
+    GtkWidget *l = w_label(fl, "fin-muted caption");
+    gtk_widget_set_margin_top(l, 8);
     w_add(W.sidebar_total, l);
-    w_add(W.sidebar_total, w_money(fut, fut < 0 ? "fin-red" : "fin-accent"));
+    w_add(W.sidebar_total, w_money(fut, fut < 0 ? "fin-money-mid fin-red" : "fin-money-mid"));
     gtk_widget_set_tooltip_text(W.sidebar_total, app_hidden() ? "Valores ocultos (Ctrl+H para mostrar)" : NULL);
     g_autofree char *pi = icon_name(app_hidden() ? "visibility-off" : "visibility");
     gtk_button_set_icon_name(GTK_BUTTON(W.privacy_btn), pi);
     gtk_widget_set_tooltip_text(W.privacy_btn, app_hidden() ? "Mostrar valores (Ctrl+H)" : "Ocultar valores (Ctrl+H)");
     gtk_widget_set_visible(W.lock_btn, app_lock_enabled());
-    g_autofree char *sub = br_full_date(APP->today);
-    adw_window_title_set_subtitle(W.title, sub);
 }
 
 /* ------------------------------------------------------------------ layout responsivo */
@@ -240,6 +281,8 @@ static void on_width(int width) {
     gboolean compact = l == LAYOUT_NARROW;
     adw_button_content_set_label(ADW_BUTTON_CONTENT(gtk_button_get_child(GTK_BUTTON(W.exp_btn))), compact ? "" : "Despesa");
     adw_button_content_set_label(ADW_BUTTON_CONTENT(gtk_button_get_child(GTK_BUTTON(W.inc_btn))), compact ? "" : "Receita");
+    if (compact) gtk_widget_add_css_class(W.main_bar, "compact");
+    else gtk_widget_remove_css_class(W.main_bar, "compact");
     app_refresh();
 }
 
@@ -483,6 +526,8 @@ static gboolean on_close(GtkWindow *win, gpointer u) {
     }
     prefs_save(APP->prefs, NULL);
     if (W.timer) g_source_remove(W.timer);
+    if (warm_id) g_source_remove(warm_id);
+    warm_id = 0;
     W.timer = 0;
     return FALSE;
 }
@@ -587,8 +632,8 @@ static void apply_sidebar(void) {
     gtk_widget_set_visible(W.sidebar_total, !c);
     /* o logo também sai: na faixa estreita só cabe o botão */
     gtk_widget_set_visible(gtk_widget_get_parent(W.brand_label), !c);
-    adw_navigation_split_view_set_min_sidebar_width(W.split, c ? 76 : 220);
-    adw_navigation_split_view_set_max_sidebar_width(W.split, c ? 76 : 260);
+    adw_navigation_split_view_set_min_sidebar_width(W.split, c ? 76 : 248);
+    adw_navigation_split_view_set_max_sidebar_width(W.split, c ? 76 : 248);
     gtk_widget_set_tooltip_text(W.sidebar_btn, c ? "Mostrar a barra lateral (Ctrl+B)" : "Recolher a barra lateral (Ctrl+B)");
     gtk_accessible_update_property(GTK_ACCESSIBLE(W.sidebar_btn), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                    c ? "Mostrar a barra lateral" : "Recolher a barra lateral", -1);
@@ -606,18 +651,20 @@ static void toggle_sidebar(void) {
 static GtkWidget *build_sidebar(void) {
     GtkWidget *tv = adw_toolbar_view_new();
     GtkWidget *hb = adw_header_bar_new();
-    GtkWidget *brand = w_hbox(8);
+    gtk_widget_add_css_class(hb, "fin-side-bar");
+    GtkWidget *brand = w_hbox(10);
     GtkWidget *logo = gtk_image_new_from_icon_name(APP_ID);
-    gtk_image_set_pixel_size(GTK_IMAGE(logo), 22);
+    gtk_image_set_pixel_size(GTK_IMAGE(logo), 30);
     w_add(brand, logo);
-    W.brand_label = w_label("Finan+", "heading");
+    W.brand_label = w_label("Finan+", "fin-brand");
     w_add(brand, W.brand_label);
-    adw_header_bar_set_title_widget(ADW_HEADER_BAR(hb), brand);
+    adw_header_bar_set_show_title(ADW_HEADER_BAR(hb), FALSE);
     /* menu hambúrguer: recolhe a barra lateral até ficar só com os ícones (Ctrl+B) */
     W.sidebar_btn = gtk_button_new_from_icon_name("fin-menu-symbolic");
     gtk_widget_add_css_class(W.sidebar_btn, "flat");
     g_signal_connect(W.sidebar_btn, "clicked", G_CALLBACK(toggle_sidebar), NULL);
     adw_header_bar_pack_start(ADW_HEADER_BAR(hb), W.sidebar_btn);
+    adw_header_bar_pack_start(ADW_HEADER_BAR(hb), brand);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(tv), hb);
 
     GtkWidget *box = w_vbox(0);
@@ -626,7 +673,7 @@ static GtkWidget *build_sidebar(void) {
     gtk_accessible_update_property(GTK_ACCESSIBLE(list), GTK_ACCESSIBLE_PROPERTY_LABEL, "Seções", -1);
     static const char *const keys[PAGE_COUNT] = {"Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6"};
     for (int p = 0; p < PAGE_COUNT; p++) {
-        GtkWidget *row = w_hbox(12);
+        GtkWidget *row = w_hbox(14);
         W.nav_icons[p] = w_icon(PAGES[p].icon, 20);
         w_add(row, W.nav_icons[p]);
         W.nav_labels[p] = w_label(PAGES[p].title, NULL);
@@ -645,7 +692,8 @@ static GtkWidget *build_sidebar(void) {
     gtk_widget_add_css_class(W.sidebar_total, "fin-sidebar-total");
     w_add(box, W.sidebar_total);
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), box);
-    return tv;
+    W.ground_side = fin_ground_new(tv, GROUND_SIDE, GROUND_BASE);
+    return W.ground_side;
 }
 
 static GtkWidget *build_menu_button(void) {
@@ -679,34 +727,42 @@ static void do_action(gpointer name) { g_action_group_activate_action(G_ACTION_G
 static GtkWidget *build_content(void) {
     GtkWidget *tv = adw_toolbar_view_new();
     GtkWidget *hb = adw_header_bar_new();
-    W.title = ADW_WINDOW_TITLE(adw_window_title_new("Início", ""));
-    adw_header_bar_set_title_widget(ADW_HEADER_BAR(hb), GTK_WIDGET(W.title));
+    gtk_widget_add_css_class(hb, "fin-main-bar");
+    W.main_bar = hb;
+    adw_header_bar_set_show_title(ADW_HEADER_BAR(hb), FALSE);
 
-    GtkWidget *exp = w_button("Despesa", "remove", "suggested-action", do_action, "new-expense", NULL);
+    GtkWidget *exp = w_button("Despesa", "arrow-downward", "suggested-action fin-top", do_action, "new-expense", NULL);
     gtk_widget_set_tooltip_text(exp, "Nova despesa (Ctrl+N)");
-    GtkWidget *inc = w_button("Receita", "add", NULL, do_action, "new-income", NULL);
+    GtkWidget *inc = w_button("Receita", "arrow-upward", "fin-white fin-top", do_action, "new-income", NULL);
     gtk_widget_set_tooltip_text(inc, "Nova receita (Ctrl+Shift+N)");
-    adw_header_bar_pack_start(ADW_HEADER_BAR(hb), exp);
-    adw_header_bar_pack_start(ADW_HEADER_BAR(hb), inc);
+    GtkWidget *add = w_hbox(10);
+    gtk_widget_set_valign(add, GTK_ALIGN_CENTER);
+    w_add(add, exp);
+    w_add(add, inc);
+    adw_header_bar_pack_start(ADW_HEADER_BAR(hb), add);
     W.exp_btn = exp;
     W.inc_btn = inc;
 
-    adw_header_bar_pack_end(ADW_HEADER_BAR(hb), build_menu_button());
-    W.lock_btn = w_button(NULL, "lock", "flat", do_action, "lock", NULL);
-    gtk_widget_set_tooltip_text(W.lock_btn, "Bloquear agora (Ctrl+L)");
-    adw_header_bar_pack_end(ADW_HEADER_BAR(hb), W.lock_btn);
-    W.privacy_btn = w_button(NULL, "visibility", "flat", do_action, "privacy", NULL);
-    adw_header_bar_pack_end(ADW_HEADER_BAR(hb), W.privacy_btn);
+    GtkWidget *tools = w_hbox(0);
+    gtk_widget_add_css_class(tools, "fin-toolpill");
+    gtk_widget_set_valign(tools, GTK_ALIGN_CENTER);
     GtkWidget *search = w_button(NULL, "search", "flat", do_action, "search", NULL);
     gtk_widget_set_tooltip_text(search, "Buscar lançamentos (Ctrl+F)");
-    adw_header_bar_pack_end(ADW_HEADER_BAR(hb), search);
+    w_add(tools, search);
+    W.privacy_btn = w_button(NULL, "visibility", "flat", do_action, "privacy", NULL);
+    w_add(tools, W.privacy_btn);
+    W.lock_btn = w_button(NULL, "lock", "flat", do_action, "lock", NULL);
+    gtk_widget_set_tooltip_text(W.lock_btn, "Bloquear agora (Ctrl+L)");
+    w_add(tools, W.lock_btn);
+    w_add(tools, build_menu_button());
+    adw_header_bar_pack_end(ADW_HEADER_BAR(hb), tools);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(tv), hb);
 
     W.content_stack = gtk_stack_new();
     /* cada página mede só a si mesma: uma página larga não pode alargar (e cortar) as outras */
     gtk_stack_set_hhomogeneous(GTK_STACK(W.content_stack), FALSE);
     gtk_stack_set_transition_type(GTK_STACK(W.content_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
-    gtk_stack_set_transition_duration(GTK_STACK(W.content_stack), 120);
+    gtk_stack_set_transition_duration(GTK_STACK(W.content_stack), W_FADE_MS);
     GtkWidget *(*makers[PAGE_COUNT])(void) = {page_home_new, page_moves_new, page_money_new, page_reports_new, page_assist_new, page_settings_new};
     void (*refreshers[PAGE_COUNT])(void) = {page_home_refresh, page_moves_refresh, page_money_refresh, page_reports_refresh, page_assist_refresh,
                                             page_settings_refresh};
@@ -718,7 +774,8 @@ static GtkWidget *build_content(void) {
     GtkWidget *bin = fin_width_bin_new(W.content_stack, on_width);
     gtk_widget_add_css_class(bin, "fin-content");
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), bin);
-    return tv;
+    W.ground_main = fin_ground_new(tv, GROUND_MAIN, GROUND_BASE);
+    return W.ground_main;
 }
 
 static GtkWidget *build_window(GtkApplication *app) {
@@ -736,8 +793,8 @@ static GtkWidget *build_window(GtkApplication *app) {
     AdwNavigationPage *content = adw_navigation_page_new(build_content(), "Finan+");
     adw_navigation_split_view_set_sidebar(W.split, side);
     adw_navigation_split_view_set_content(W.split, content);
-    adw_navigation_split_view_set_min_sidebar_width(W.split, 220);
-    adw_navigation_split_view_set_max_sidebar_width(W.split, 260);
+    adw_navigation_split_view_set_min_sidebar_width(W.split, 248);
+    adw_navigation_split_view_set_max_sidebar_width(W.split, 248);
     apply_sidebar();
 
     /* janela estreita: a barra lateral vira uma página */
@@ -751,7 +808,7 @@ static GtkWidget *build_window(GtkApplication *app) {
 
     W.root_stack = gtk_stack_new();
     gtk_stack_add_named(GTK_STACK(W.root_stack), split, "main");
-    gtk_stack_add_named(GTK_STACK(W.root_stack), lock_page_new(), "lock");
+    gtk_stack_add_named(GTK_STACK(W.root_stack), fin_ground_new(lock_page_new(), GROUND_FULL, GROUND_BASE), "lock");
     GtkWidget *overlay = adw_toast_overlay_new();
     APP->toasts = ADW_TOAST_OVERLAY(overlay);
     adw_toast_overlay_set_child(APP->toasts, W.root_stack);
@@ -844,7 +901,7 @@ void app_activate(GtkApplication *gapp) {
         GtkWidget *pp = problem_page(problem, keyring_down);
         gtk_widget_set_vexpand(pp, TRUE);
         w_add(pbox, pp);
-        gtk_stack_add_named(GTK_STACK(W.root_stack), pbox, "problem");
+        gtk_stack_add_named(GTK_STACK(W.root_stack), fin_ground_new(pbox, GROUND_FULL, GROUND_BASE), "problem");
         gtk_stack_set_visible_child_name(GTK_STACK(W.root_stack), "problem");
         g_free(problem);
     } else if (app_lock_enabled()) {

@@ -7,6 +7,7 @@
 #include "core/assist.h"
 #include "pages.h"
 #include "pdf.h"
+#include "ground.h"
 #include "widgets.h"
 #include "core/report.h"
 
@@ -122,19 +123,16 @@ void report_pdf_dialog(Day from, Day to) {
     gtk_widget_set_margin_top(box, 8);
     gtk_widget_set_margin_bottom(box, 18);
     w_add(box, w_label_wrap("Resumo com receitas, despesas e saldo, gráfico por categoria, evolução mensal, maiores despesas, contas, "
-                            "metas e a lista de lançamentos do período.", "fin-muted"));
-    GtkWidget *pills = w_hbox(6);
+                            "metas e a lista de lançamentos do período.", "fin-sub"));
+    GtkWidget *pills = w_wrap(8);
     for (int i = 0; i < 5; i++) {
         p->pills[i] = gtk_button_new_with_label(PRESET_LABELS[i]);
-        gtk_widget_add_css_class(p->pills[i], "fin-pill");
+        gtk_widget_add_css_class(p->pills[i], "fin-white");
         g_object_set_data(G_OBJECT(p->pills[i]), "k", GINT_TO_POINTER(i));
         g_signal_connect(p->pills[i], "clicked", G_CALLBACK(preset_clicked), p);
         w_add(pills, p->pills[i]);
     }
-    GtkWidget *psw = gtk_scrolled_window_new();
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(psw), GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(psw), pills);
-    w_add(box, psw);
+    w_add(box, pills);
     Day mf, mt;
     report_preset("mes", APP->today, DAY_NONE, DAY_NONE, &mf, &mt);
     GtkWidget *g = adw_preferences_group_new();
@@ -151,12 +149,11 @@ void report_pdf_dialog(Day from, Day to) {
                             "cuidado ao compartilhar.", "fin-muted caption"));
     p->generate = gtk_button_new_with_label("Gerar PDF");
     gtk_widget_add_css_class(p->generate, "suggested-action");
-    gtk_widget_add_css_class(p->generate, "pill");
     gtk_widget_set_halign(p->generate, GTK_ALIGN_CENTER);
     g_signal_connect(p->generate, "clicked", G_CALLBACK(pdf_generate), p);
     w_add(box, p->generate);
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(tv), box);
-    adw_dialog_set_child(p->dialog, tv);
+    adw_dialog_set_child(p->dialog, fin_ground_new(tv, GROUND_SHEET, GROUND_BASE));
     g_signal_connect(p->from, "changed", G_CALLBACK(on_pdf_changed), p);
     g_signal_connect(p->to, "changed", G_CALLBACK(on_pdf_changed), p);
     pdf_update(p);

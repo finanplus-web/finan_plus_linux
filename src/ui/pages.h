@@ -56,8 +56,19 @@ void editor_goal(const char *id);
 /* transferência entre contas; NULL = nova */
 void editor_transfer(const char *transfer_id);
 /* meta nova já preenchida (vinda do simulador "E se…?"); valores 0/NULL ficam em branco */
-void editor_goal_pre(const char *id, const char *name, Cents target, Cents monthly);
-/* simulador "E se…?" (nada é gravado) */
+void editor_goal_pre(const char *id, const char *name, Cents target, Cents monthly, Cents start);
+/* metas mês a mês (METAS.md): a janela da meta, com os meses para marcar */
+void goal_sheet(const char *id);
+void goal_sheet_refresh(void);
+/* "termina em agosto de 2027", "meta atingida"… (g_free) */
+char *goal_end_text(const Goal *g);
+/* o que falta guardar neste mês, com o botão de cada meta; NULL se nenhuma tem valor por mês */
+GtkWidget *goals_month_block(void);
+/* o lançamento de uma reserva para meta: abrir a meta ou excluir */
+void goal_move_sheet(const char *tx_id);
+/* linha de escolha com bolinha num AdwPreferencesGroup; [first] = a primeira do conjunto (ou NULL). Devolve o GtkCheckButton */
+GtkWidget *row_choice(GtkWidget *group, GtkWidget *first, const char *title, const char *sub, gboolean active);
+/* simulador "E se…?" (só as simulações salvas são gravadas) */
 void simulator_open(void);
 /* barra ‹ mês › com "Período e filtros" (o mesmo período de Lançamentos e Relatórios) */
 GtkWidget *period_bar_new(void);
@@ -101,8 +112,12 @@ void show_shortcuts(void);
 GtkWidget *tx_row_new(const Tx *t);
 /* [with_date] FALSE quando a data já aparece no título (lista por dia e calendário) */
 GtkWidget *tx_row_full(const Tx *t, gboolean with_date);
+/* a mesma linha para colunas estreitas (painel do dia), com a situação embaixo do nome */
+GtkWidget *tx_row_compact(const Tx *t);
 /* abre o lançamento da linha ou, se for previsto, a recorrência */
 void tx_row_activate(GtkWidget *row);
+/* marca como pago ou recebido (ou volta para pendente), com confirmação e "Desfazer" */
+void tx_toggle_paid(gpointer id);
 const char *tx_status(const Tx *t, gboolean *late);
 
 

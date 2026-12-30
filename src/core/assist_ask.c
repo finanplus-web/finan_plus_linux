@@ -332,6 +332,8 @@ AskAnswer *ask_answer(const char *question, const AppState *s, Day today, MoneyF
     } else pend_note = g_strdup("");
     g_autofree char *dpl = br_plural((int)done->len, "lançamento", "lançamentos");
     char *text = NULL;
+    gboolean has_value = done->len > 0 && p->intent != INTENT_COUNT;
+    Cents value = sum;
     char d[11];
     switch (p->intent) {
     case INTENT_TOTAL:
@@ -364,11 +366,13 @@ AskAnswer *ask_answer(const char *question, const AppState *s, Day today, MoneyF
             g_string_append(x, ".");
         }
         text = g_string_free(x, FALSE);
+        value = top[0]->value;
         break;
     }
     case INTENT_AVERAGE: {
         Day end = MIN(p->to, today);
         gint64 days = MAX(1, (gint64)end - p->from + 1);
+        value = sum / days;
         text = done->len == 0 ? g_strdup_printf("Não encontrei %s realizadas%s.", what, scope->str)
                               : g_strdup_printf("Média de %s por dia%s (%s em %" G_GINT64_FORMAT " %s até %s).",
                                                 M(sum / days), scope->str, M(sum), days, days == 1 ? "dia" : "dias", day_br(end, d));
@@ -381,6 +385,7 @@ AskAnswer *ask_answer(const char *question, const AppState *s, Day today, MoneyF
             if (t->kind == KIND_INCOME) inc += t->value; else exp += t->value;
         }
         text = g_strdup_printf("Em %s: receitas %s, despesas %s, saldo %s.", p->period_label, M(inc), M(exp), M(inc - exp));
+        value = inc - exp;
         break;
     }
     }
@@ -391,5 +396,7 @@ AskAnswer *ask_answer(const char *question, const AppState *s, Day today, MoneyF
     a->understood = g_string_free(u, FALSE);
     a->parsed = p;
     a->matches = done;
+    a->has_value = has_value;
+    a->value = value;
     return a;
 }
