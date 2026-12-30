@@ -36,8 +36,13 @@ window.background { background-color: $bg; color: $text; }
 headerbar { background: none; background-image: none; box-shadow: none; border: none; color: $text; }
 .fin-main-bar { min-height: 60px; padding: 0 12px 0 18px; }
 .fin-side-bar { min-height: 60px; padding: 0 12px; }
+.fin-main-bar.compact { padding: 0 4px 0 6px; }
+.fin-main-bar.compact button.fin-top { padding: 6px 9px; }
+.fin-main-bar.compact .fin-toolpill button { min-width: 32px; }
 windowcontrols > button { min-width: 30px; min-height: 30px; padding: 0; margin: 0 1px; background: none; }
 windowcontrols > button > image { background-color: $inset; color: $text; border-radius: 99px; padding: 7px; min-width: 16px; min-height: 16px; }
+.fin-main-bar.compact windowcontrols > button { min-width: 26px; }
+.fin-main-bar.compact windowcontrols > button > image { padding: 5px; }
 windowcontrols > button:hover > image { background-color: $surface; }
 .fin-side { background-color: transparent; }
 .fin-brand { font-size: 1.16em; font-weight: 700; }
@@ -156,6 +161,7 @@ button.fin-link, button.fin-link.text-button { padding: 3px 6px; margin-left: -6
 button.fin-link.fin-end { margin-left: 0; margin-right: -6px; }
 button.flat.destructive-action { background: none; color: $red; }
 .fin-round { border-radius: 99px; min-width: 38px; min-height: 38px; padding: 0; background-color: $field; color: $text; border: none; box-shadow: none; }
+button.fin-round.text-button { padding: 0; }
 .fin-round:hover { background-color: $w_blue; }
 .fin-over .fin-round { background-color: $surface; }
 .fin-round.on { background-color: $ink; color: $on_ink; }
@@ -170,6 +176,8 @@ menubutton.flat > button { background: none; }
 .fin-segment, .fin-segbar { background-color: $surface; border-radius: 99px; padding: 3px; }
 .fin-card .fin-segment, .fin-card .fin-segbar { background-color: $field; }
 .fin-segment > button, .fin-segbar > button { border-radius: 99px; padding: 5px 16px; min-height: 26px; background: none; border: none; box-shadow: none; color: $text; font-weight: 600; }
+.fin-segbar.tight > button, .fin-segbar.tight > button.text-button { padding: 5px 9px; }
+.fin-segment.tight > button, .fin-segment.tight > button.text-button { padding: 5px 6px; min-width: 24px; }
 .fin-segment > button:hover, .fin-segbar > button:hover { background-color: alpha($text, 0.06); }
 .fin-segment > button:checked, .fin-segbar > button:checked { background-color: $ink; color: $on_ink; }
 .linked > button { background-color: $field; color: $text; }
@@ -256,6 +264,8 @@ textview:not(.fin-code), textview:not(.fin-code) > text { background-color: $fie
 
 /* ------------------------------------------------------------------ calendário */
 .fin-cal-day { border-radius: 16px; padding: 6px 8px; background: none; border: none; box-shadow: none; min-height: 0; color: $text; font-weight: 400; }
+.fin-cal-day.mini { padding: 5px 1px; border-radius: 12px; }
+.fin-cal-day.mini .fin-cal-v { font-size: 0.62em; letter-spacing: -0.02em; }
 .fin-cal-day:hover { background-color: $field; }
 .fin-cal-day.past .fin-cal-n { color: $muted; }
 .fin-cal-day.late, .fin-cal-day.late:hover { background-color: $w_red; }
@@ -269,6 +279,7 @@ textview:not(.fin-code), textview:not(.fin-code) > text { background-color: $fie
 .fin-dot.income { background-color: $green; }
 .fin-dot.expense { background-color: $red; }
 .fin-dot.card { background-color: $card; }
+.fin-cal-day.mini.today.sel { box-shadow: inset 0 0 0 2px $accent; padding: 5px 3px; }
 .fin-cal-day.today .fin-dot { box-shadow: 0 0 0 1px $on_ink; }
 
 /* ------------------------------------------------------------------ Ajustes, Lançamentos, Meu dinheiro */

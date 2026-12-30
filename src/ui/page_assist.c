@@ -183,8 +183,11 @@ GtkWidget *page_assist_new(void) {
     w_add(row, go);
     w_add(A.left, row);
     GtkWidget *ex = w_wrap(8);
-    for (guint i = 0; i < G_N_ELEMENTS(ASK_EXAMPLES); i++)
-        w_add(ex, w_pill(ASK_EXAMPLES[i], on_example, (gpointer)ASK_EXAMPLES[i], NULL));
+    for (guint i = 0; i < G_N_ELEMENTS(ASK_EXAMPLES); i++) {
+        GtkWidget *b = w_pill(ASK_EXAMPLES[i], on_example, (gpointer)ASK_EXAMPLES[i], NULL);
+        gtk_button_set_can_shrink(GTK_BUTTON(b), TRUE); /* janela estreita: a pergunta longa encolhe com "…" */
+        w_add(ex, b);
+    }
     w_add(A.left, ex);
     A.answer = w_vbox(4);
     w_add(A.left, A.answer);

@@ -112,6 +112,7 @@ static GtkWidget *day_cell(Day d, const CalDay *day) {
     gboolean sel = d == APP->cal_day;
     GtkWidget *b = gtk_button_new();
     gtk_widget_add_css_class(b, "fin-cal-day");
+    if (APP->layout == LAYOUT_NARROW) gtk_widget_add_css_class(b, "mini");
     if (sel) gtk_widget_add_css_class(b, "sel");
     if (d == today) gtk_widget_add_css_class(b, "today");
     if (d < today) gtk_widget_add_css_class(b, "past");
@@ -205,7 +206,7 @@ static GtkWidget *month_card(const CalMonth *m) {
 
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_column_homogeneous(GTK_GRID(grid), TRUE);
-    gtk_grid_set_column_spacing(GTK_GRID(grid), 6);
+    gtk_grid_set_column_spacing(GTK_GRID(grid), APP->layout == LAYOUT_NARROW ? 2 : 6);
     gtk_grid_set_row_spacing(GTK_GRID(grid), 6);
     gtk_widget_set_margin_top(grid, 6);
     for (int i = 0; i < 7; i++) {

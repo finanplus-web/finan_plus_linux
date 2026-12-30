@@ -11,3 +11,7 @@
 - [Recorrências](recursos/RECORRENCIAS.md)
 - [Faturas e boletos](recursos/FATURAS.md)
 - [Simulador "E se…?"](recursos/SIMULADOR.md)
+
+## Visual
+
+- [Saldo gigante](design/SALDO-GIGANTE.md): regras, tamanhos de janela e onde fica no código

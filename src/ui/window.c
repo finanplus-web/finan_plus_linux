@@ -42,7 +42,7 @@ static struct {
     GtkWidget *sidebar_list;
     GtkWidget *sidebar_total;
     GtkWidget *privacy_btn;
-    GtkWidget *exp_btn, *inc_btn;
+    GtkWidget *exp_btn, *inc_btn, *main_bar;
     GtkWidget *lock_btn;
     GtkWidget *nav_icons[PAGE_COUNT];
     GtkWidget *nav_labels[PAGE_COUNT];
@@ -142,15 +142,16 @@ static void width_path(GtkWidget *w, int depth) {
         if (cm > bm) { second = best; sm = bm; best = c; bm = cm; }
         else if (cm > sm) { second = c; sm = cm; }
     }
-    if (best && bm >= 300) width_path(best, depth + 1);
-    if (second && sm >= 300 && depth < 14) width_path(second, depth + 1);
+    if (best && bm >= 200) width_path(best, depth + 1);
+    if (second && sm >= 200 && depth < 14) width_path(second, depth + 1);
 }
 
 static gboolean width_report(gpointer u) {
     (void)u;
     for (int p = 0; p < PAGE_COUNT; p++) g_print("PAGINA %s min=%d\n", PAGES[p].title, min_width(APP->page_root[p]));
+    int lim = atoi(g_getenv("FINAN_PLUS_WIDTH_REPORT")); /* um número maior que 1 troca o limite (janela estreita: 360) */
     for (int p = 0; p < PAGE_COUNT; p++) {
-        if (min_width(APP->page_root[p]) < 700) continue;
+        if (min_width(APP->page_root[p]) < (lim > 1 ? lim : 700)) continue;
         g_print("== caminho da página %s\n", PAGES[p].title);
         width_path(APP->page_root[p], 0);
     }
@@ -249,6 +250,8 @@ static void on_width(int width) {
     gboolean compact = l == LAYOUT_NARROW;
     adw_button_content_set_label(ADW_BUTTON_CONTENT(gtk_button_get_child(GTK_BUTTON(W.exp_btn))), compact ? "" : "Despesa");
     adw_button_content_set_label(ADW_BUTTON_CONTENT(gtk_button_get_child(GTK_BUTTON(W.inc_btn))), compact ? "" : "Receita");
+    if (compact) gtk_widget_add_css_class(W.main_bar, "compact");
+    else gtk_widget_remove_css_class(W.main_bar, "compact");
     app_refresh();
 }
 
@@ -692,6 +695,7 @@ static GtkWidget *build_content(void) {
     GtkWidget *tv = adw_toolbar_view_new();
     GtkWidget *hb = adw_header_bar_new();
     gtk_widget_add_css_class(hb, "fin-main-bar");
+    W.main_bar = hb;
     adw_header_bar_set_show_title(ADW_HEADER_BAR(hb), FALSE);
 
     GtkWidget *exp = w_button("Despesa", "arrow-downward", "suggested-action fin-top", do_action, "new-expense", NULL);

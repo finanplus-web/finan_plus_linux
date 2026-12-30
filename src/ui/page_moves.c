@@ -140,7 +140,7 @@ static GtkWidget *tx_row_build(const Tx *t, gboolean with_date, gboolean wide) {
     g_autofree char *vs = g_strdup_printf("%s %s", t->kind == KIND_EXPENSE && !tx_is_refund(t) ? "−" : "+", v);
     GtkWidget *vl = w_label(vs, !tx_is_flow(t) ? "fin-money fin-muted" : t->kind == KIND_EXPENSE && !tx_is_refund(t) ? "fin-money" : "fin-money fin-green");
     gtk_label_set_xalign(GTK_LABEL(vl), 1);
-    gtk_widget_set_size_request(vl, wide ? 140 : 110, -1);
+    gtk_widget_set_size_request(vl, wide ? 140 : -1, -1);
     gtk_label_set_ellipsize(GTK_LABEL(vl), PANGO_ELLIPSIZE_NONE);
     w_add(row, vl);
     if (tx_is_projected(t)) {
@@ -692,6 +692,12 @@ static void place_controls(void) {
     int mode = (wide ? LAYOUT_WIDE : APP->layout) + 1;
     if (mode == M.mode) return;
     M.mode = mode;
+    /* em janela estreita a chave fica só com os ícones, para o título caber inteiro */
+    adw_button_content_set_label(ADW_BUTTON_CONTENT(gtk_button_get_child(GTK_BUTTON(M.view_list))), narrow ? "" : "Lista");
+    adw_button_content_set_label(ADW_BUTTON_CONTENT(gtk_button_get_child(GTK_BUTTON(M.view_cal))), narrow ? "" : "Calendário");
+    /* na barra do alto, com letra grande os filtros quebram linha: as outras peças não esticam junto */
+    gtk_widget_set_valign(M.pbar, wide ? GTK_ALIGN_START : GTK_ALIGN_FILL);
+    gtk_widget_set_valign(M.search, wide ? GTK_ALIGN_START : GTK_ALIGN_FILL);
     GtkWidget *tools = wide ? M.filterbar : M.panel;
     if (narrow) {
         move_to(M.pbar, M.left);
@@ -802,6 +808,8 @@ static GtkWidget *view_btn(const char *icon, const char *label, int which) {
     adw_button_content_set_label(ADW_BUTTON_CONTENT(c), label);
     gtk_button_set_child(GTK_BUTTON(b), c);
     gtk_widget_add_css_class(b, "fin-seg");
+    gtk_widget_set_tooltip_text(b, label);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(b), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
     g_signal_connect(b, "toggled", G_CALLBACK(on_view), GINT_TO_POINTER(which));
     return b;
 }
@@ -877,7 +885,7 @@ GtkWidget *page_moves_new(void) {
     g_signal_connect(M.search, "search-changed", G_CALLBACK(on_search), NULL);
     w_add(panel, M.search);
 
-    GtkWidget *chips = M.chips = w_hbox(6);
+    GtkWidget *chips = M.chips = w_wrap(6);
     gtk_accessible_update_property(GTK_ACCESSIBLE(chips), GTK_ACCESSIBLE_PROPERTY_LABEL, "Filtros", -1);
     w_add(chips, M.chip_all = chip("Todos", 0));
     w_add(chips, M.chip_inc = chip("Receitas", 1));
@@ -930,8 +938,11 @@ GtkWidget *page_moves_new(void) {
     GtkWidget *eic = w_icon("swap-horiz", 48);
     gtk_widget_add_css_class(eic, "fin-muted");
     w_add(empty, eic);
-    w_add(empty, w_label("Nenhum lançamento neste período", "fin-title"));
+    GtkWidget *et = w_label("Nenhum lançamento neste período", "fin-title");
+    gtk_label_set_xalign(GTK_LABEL(et), 0.5f);
+    w_add(empty, et);
     GtkWidget *ed = w_label_wrap("Troque o mês ou ajuste os filtros. Você também pode começar por aqui:", "fin-muted");
+    gtk_label_set_xalign(GTK_LABEL(ed), 0.5f);
     gtk_label_set_justify(GTK_LABEL(ed), GTK_JUSTIFY_CENTER);
     w_add(empty, ed);
     GtkWidget *eb = w_hbox(8);

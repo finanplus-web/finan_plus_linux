@@ -239,7 +239,7 @@ GtkWidget *tip_item(const Insight *t, gboolean dismissible) {
     w_add(b, w_label_wrap(insight_type_label(t->type), "fin-sub caption"));
     w_add(b, w_label_wrap(t->title, "fin-strong"));
     w_add(b, w_label_wrap(t->text, "fin-sub"));
-    GtkWidget *row = w_hbox(14), *why = NULL;
+    GtkWidget *row = w_wrap(14), *why = NULL;
     w_add(row, w_why_link(t->why, &why));
     if (t->query || t->from != DAY_NONE) {
         OpenMoves *o = g_new0(OpenMoves, 1);

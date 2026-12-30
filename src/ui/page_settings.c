@@ -185,6 +185,7 @@ static GtkWidget *appearance(void) {
     w_add(row, dt);
     GtkWidget *seg = w_hbox(0);
     gtk_widget_add_css_class(seg, "fin-segbar");
+    if (APP->layout == LAYOUT_NARROW) gtk_widget_add_css_class(seg, "tight");
     gtk_widget_set_valign(seg, GTK_ALIGN_CENTER);
     gtk_widget_set_halign(seg, GTK_ALIGN_START);
     gtk_accessible_update_property(GTK_ACCESSIBLE(seg), GTK_ACCESSIBLE_PROPERTY_LABEL, "Densidade", -1);
@@ -360,8 +361,9 @@ static GtkWidget *notify_custom(gboolean on) {
     g_signal_connect(ante, "notify::selected", G_CALLBACK(on_days_before), NULL);
     gtk_list_box_append(GTK_LIST_BOX(when), ante);
     g_autofree char *dl = notify_days_label(o->weekdays);
-    GtkWidget *pills = w_hbox(4);
+    GtkWidget *pills = w_hbox(2);
     gtk_widget_add_css_class(pills, "fin-segment");
+    gtk_widget_add_css_class(pills, "tight");
     gtk_widget_set_halign(pills, GTK_ALIGN_START);
     static const char *const SHORT[8] = {"", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"};
     GtkWidget *summary = w_label(dl, "fin-muted caption");
@@ -614,11 +616,12 @@ static GtkWidget *data(void) {
     gtk_grid_set_column_spacing(GTK_GRID(g), 8);
     gtk_grid_set_row_spacing(GTK_GRID(g), 8);
     gtk_grid_set_column_homogeneous(GTK_GRID(g), TRUE);
+    gboolean one = APP->layout == LAYOUT_NARROW; /* em janela estreita, um botão por linha */
     gtk_grid_attach(GTK_GRID(g), w_button("Exportar CSV", "table-view", "fin-pill", d_csv, NULL, NULL), 0, 0, 1, 1);
-    gtk_grid_attach(GTK_GRID(g), w_button("Backup JSON", "download", "fin-pill", d_backup, NULL, NULL), 1, 0, 1, 1);
-    gtk_grid_attach(GTK_GRID(g), w_button("Relatório em PDF", "picture-as-pdf", "fin-pill", d_pdf, NULL, NULL), 0, 1, 2, 1);
-    gtk_grid_attach(GTK_GRID(g), w_button("Restaurar", "upload", "fin-pill", d_restore, NULL, NULL), 0, 2, 1, 1);
-    gtk_grid_attach(GTK_GRID(g), w_button("Apagar tudo", "delete", "fin-pill danger", d_wipe, NULL, NULL), 1, 2, 1, 1);
+    gtk_grid_attach(GTK_GRID(g), w_button("Backup JSON", "download", "fin-pill", d_backup, NULL, NULL), one ? 0 : 1, one ? 1 : 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(g), w_button("Relatório em PDF", "picture-as-pdf", "fin-pill", d_pdf, NULL, NULL), 0, one ? 2 : 1, one ? 1 : 2, 1);
+    gtk_grid_attach(GTK_GRID(g), w_button("Restaurar", "upload", "fin-pill", d_restore, NULL, NULL), 0, one ? 3 : 2, 1, 1);
+    gtk_grid_attach(GTK_GRID(g), w_button("Apagar tudo", "delete", "fin-pill danger", d_wipe, NULL, NULL), one ? 0 : 1, one ? 4 : 2, 1, 1);
     w_add(content, g);
     w_add(content, note("O backup JSON é compatível com o Finan+ web e com o app Android: dá para levar os dados de um para o outro. "
                         "O backup não é criptografado: guarde em local seguro."));
@@ -729,7 +732,7 @@ static GtkWidget *donation(void) {
     w_add(box, w_label_wrap("O Finan+ é gratuito, sem anúncios e sem coleta de dados. Se quiser apoiar o desenvolvimento, "
                             "doe por Pix, de qualquer valor. Doar é opcional e não libera nada: o app é o mesmo para todo mundo.", "fin-muted"));
     w_add(box, w_label_wrap("Chave Pix (aleatória): " DONATION_PIX_KEY, "caption"));
-    GtkWidget *row = w_hbox(8);
+    GtkWidget *row = w_wrap(8);
     w_add(row, w_pill("Copiar Pix copia e cola", copy_pix_code, NULL, NULL));
     w_add(row, w_pill("Copiar chave Pix", copy_pix_key, NULL, NULL));
     w_add(box, row);

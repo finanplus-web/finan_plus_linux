@@ -2,6 +2,9 @@
 
 ## Não lançado
 
+- **Visual "Saldo gigante"** em todas as telas, formulários, bloqueio e temas, como no Android e no web ([SALDO-GIGANTE.md](docs/design/SALDO-GIGANTE.md)): um número principal por tela, fundo com a cor do assunto, ícones novos e listas em um painel só. Os cálculos continuam os mesmos.
+- **Exportações com o visual novo**: relatório em PDF, comprovante em PDF e imagem das despesas compartilhadas.
+- **Janela estreita**: Ajustes, Lançamentos e o calendário cabem em janelas de cerca de 380 pixels sem cortar a direita.
 - **Escolher a fatura da compra no cartão** (como no Android e no web; [FATURA-DA-COMPRA.md](docs/recursos/FATURA-DA-COMPRA.md)): quando o banco fecha a fatura em outro dia, no meio da manhã ou lança a compra com atraso, dá para dizer em qual fatura a compra entra. No lançamento, **Mais opções › Fatura** tem a automática, a anterior e a seguinte. Ao abrir o cartão em Meu dinheiro, **Compras por fatura** passa de fatura em fatura e cada compra pode ir para a anterior ou a seguinte, com as parcelas seguintes junto. A data da compra não muda, e o backup ganha o campo `invoice`.
 
 ## 1.6.0 — Backup automático, comprovantes e correções da auditoria (14/12/2026)
