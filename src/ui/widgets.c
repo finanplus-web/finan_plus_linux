@@ -518,6 +518,7 @@ GtkWidget *w_collapsible(const char *key, const char *title, const char *summary
     gtk_widget_set_cursor_from_name(texts, "pointer");
     GtkWidget *r = gtk_revealer_new();
     gtk_revealer_set_transition_type(GTK_REVEALER(r), GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
+    gtk_revealer_set_transition_duration(GTK_REVEALER(r), W_SLIDE_MS);
     GtkWidget *body = w_vbox(10);
     gtk_widget_set_margin_top(body, 12);
     gtk_revealer_set_child(GTK_REVEALER(r), body);

@@ -10,11 +10,13 @@
 typedef struct { float c[3]; } Rgb;
 static Rgb rgb(guint32 v) { return (Rgb){{(float)((v >> 16) & 255), (float)((v >> 8) & 255), (float)(v & 255)}}; }
 
-/* ruído fixo, entre 0 e 1, com distribuição bem espalhada (interleaved gradient noise) */
+/* ruído fixo, entre 0 e 1, com distribuição bem espalhada (interleaved gradient noise). Os valores são sempre
+ * positivos, então cortar as casas com (int) dá o mesmo que floorf e deixa o compilador calcular vários pontos
+ * de uma vez. */
 static inline float noise(int x, int y) {
     float v = 0.06711056f * (float)x + 0.00583715f * (float)y;
-    v = 52.9829189f * (v - floorf(v));
-    return v - floorf(v);
+    v = 52.9829189f * (v - (float)(int)v);
+    return v - (float)(int)v;
 }
 
 /* pinta [w]×[h] em BGRA (ou XRGB do Cairo, que é o mesmo na memória em máquinas little-endian) */
@@ -39,14 +41,11 @@ static void render(guint32 *px, int stride_px, int w, int h, const FinPalette *p
             float ta = 1 - sqrtf(dxa[x] + ya), tb = 1 - sqrtf(dxb[x] + yb), n = noise(x, y);
             ta = ta > 0 ? ta : 0;
             tb = tb > 0 ? tb : 0;
-            guint32 out = 0xFF;
-            for (int i = 0; i < 3; i++) {
-                float c = row[i];
-                c += (b.c[i] - c) * tb;
-                c += (a.c[i] - c) * ta;
-                out = (out << 8) | (guint32)(c + n);
-            }
-            line[x] = out;
+            float c0 = row[0] + (b.c[0] - row[0]) * tb, c1 = row[1] + (b.c[1] - row[1]) * tb, c2 = row[2] + (b.c[2] - row[2]) * tb;
+            c0 += (a.c[0] - c0) * ta;
+            c1 += (a.c[1] - c1) * ta;
+            c2 += (a.c[2] - c2) * ta;
+            line[x] = 0xFF000000u | (guint32)((int)(c0 + n) << 16 | (int)(c1 + n) << 8 | (int)(c2 + n));
         }
     }
 }

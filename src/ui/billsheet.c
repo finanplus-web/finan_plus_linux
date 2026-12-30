@@ -440,6 +440,7 @@ static BillEd *bill_open(const char *card_id) {
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(tv), adw_header_bar_new());
     e->stack = gtk_stack_new();
     gtk_stack_set_transition_type(GTK_STACK(e->stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
+    gtk_stack_set_transition_duration(GTK_STACK(e->stack), W_FADE_MS);
 
     /* escolher */
     GtkWidget *choose = page_box();

@@ -11,7 +11,7 @@ add_project_arguments(
   cc.get_supported_arguments([
     '-Wno-unused-parameter', '-Wno-missing-field-initializers', '-Wformat=2', '-Wformat-security',
     '-Werror=implicit-function-declaration', '-Werror=format-security', '-fstack-protector-strong',
-    '-fno-strict-aliasing', '-D_FORTIFY_SOURCE=2']),
+    '-fno-strict-aliasing', '-fno-math-errno', '-fno-trapping-math', '-D_FORTIFY_SOURCE=2']),
   '-DAPP_VERSION="@0@"'.format(meson.project_version()),
   '-DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_76',
   language: 'c')

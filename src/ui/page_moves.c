@@ -847,6 +847,7 @@ GtkWidget *page_moves_new(void) {
 
     M.stack = gtk_stack_new();
     gtk_stack_set_transition_type(GTK_STACK(M.stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
+    gtk_stack_set_transition_duration(GTK_STACK(M.stack), W_FADE_MS);
     gtk_widget_set_vexpand(M.stack, TRUE);
     w_add(M.root, M.stack);
     M.listpage = w_vbox(0);
@@ -901,6 +902,7 @@ GtkWidget *page_moves_new(void) {
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(M.panel_sw), panel);
     M.panel_rev = gtk_revealer_new();
     gtk_revealer_set_transition_type(GTK_REVEALER(M.panel_rev), GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
+    gtk_revealer_set_transition_duration(GTK_REVEALER(M.panel_rev), W_SLIDE_MS);
     gtk_revealer_set_child(GTK_REVEALER(M.panel_rev), M.panel_sw);
     gtk_revealer_set_reveal_child(GTK_REVEALER(M.panel_rev), TRUE);
 

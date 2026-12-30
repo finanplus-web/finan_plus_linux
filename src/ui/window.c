@@ -69,8 +69,34 @@ void app_refresh_page(PageId p) {
     if (APP->page_refresh[p]) APP->page_refresh[p]();
 }
 
+/* As páginas marcadas são refeitas uma a uma, com o app parado, para a troca de tela não esperar a montagem.
+ * Com um diálogo aberto ou o app bloqueado, espera; quem abrir a página antes disso a refaz na hora. */
+#define WARM_FIRST_MS 600
+#define WARM_NEXT_MS 150
+static guint warm_id;
+
+static gboolean warm_next(gpointer u) {
+    (void)u;
+    warm_id = 0;
+    if (!APP->window || !gtk_widget_get_mapped(GTK_WIDGET(APP->window))) return G_SOURCE_REMOVE;
+    gboolean wait = APP->locked || adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(APP->window)) != NULL;
+    int left = 0;
+    for (int p = 0; p < PAGE_COUNT; p++) {
+        if (!APP->page_stale[p]) continue;
+        if (!wait && left == 0) app_refresh_page((PageId)p);
+        left++;
+    }
+    if (wait ? left > 0 : left > 1) warm_id = g_timeout_add_full(G_PRIORITY_LOW, wait ? WARM_FIRST_MS : WARM_NEXT_MS, warm_next, NULL, NULL);
+    return G_SOURCE_REMOVE;
+}
+
+static void warm_schedule(void) {
+    if (warm_id) g_source_remove(warm_id);
+    warm_id = g_timeout_add_full(G_PRIORITY_LOW, WARM_FIRST_MS, warm_next, NULL, NULL);
+}
+
 void app_refresh(void) {
-    /* refaz só a página visível; as outras ficam marcadas e são refeitas ao abrir. Antes, cada salvamento
+    /* refaz só a página visível; as outras ficam marcadas e são refeitas logo depois (warm_next) ou ao abrir. Antes, cada salvamento
      * reconstruía as seis páginas (auditoria de 14/12/2026, desempenho). A medição de largura do CI precisa de todas. */
     gboolean all = g_getenv("FINAN_PLUS_WIDTH_REPORT") != NULL;
     for (int p = 0; p < PAGE_COUNT; p++) {
@@ -78,6 +104,7 @@ void app_refresh(void) {
         else APP->page_stale[p] = TRUE;
     }
     refresh_sidebar();
+    if (!all) warm_schedule();
 }
 
 void app_commit(void) {
@@ -495,6 +522,8 @@ static gboolean on_close(GtkWindow *win, gpointer u) {
     }
     prefs_save(APP->prefs, NULL);
     if (W.timer) g_source_remove(W.timer);
+    if (warm_id) g_source_remove(warm_id);
+    warm_id = 0;
     W.timer = 0;
     return FALSE;
 }
@@ -729,7 +758,7 @@ static GtkWidget *build_content(void) {
     /* cada página mede só a si mesma: uma página larga não pode alargar (e cortar) as outras */
     gtk_stack_set_hhomogeneous(GTK_STACK(W.content_stack), FALSE);
     gtk_stack_set_transition_type(GTK_STACK(W.content_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
-    gtk_stack_set_transition_duration(GTK_STACK(W.content_stack), 120);
+    gtk_stack_set_transition_duration(GTK_STACK(W.content_stack), W_FADE_MS);
     GtkWidget *(*makers[PAGE_COUNT])(void) = {page_home_new, page_moves_new, page_money_new, page_reports_new, page_assist_new, page_settings_new};
     void (*refreshers[PAGE_COUNT])(void) = {page_home_refresh, page_moves_refresh, page_money_refresh, page_reports_refresh, page_assist_refresh,
                                             page_settings_refresh};
